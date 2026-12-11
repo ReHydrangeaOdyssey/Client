@@ -13,8 +13,8 @@ pub(super) fn rolled_base(
     defense: f32,
     samples: &mut impl Samples,
 ) -> Result<f32, Error> {
-    // Base = (ATK − DEF × rounded binary32 coefficient for 1/3) × R.
-    Ok((attack - defense * DEF_COEFFICIENT) * damage::multiplier(samples)?)
+    // Base = fma(-coefficient, DEF, ATK) × R, with a single rounding for subtraction.
+    Ok((-DEF_COEFFICIENT).mul_add(defense, attack) * damage::multiplier(samples)?)
 }
 
 pub(super) fn normal(input: Normal, samples: &mut impl Samples) -> Result<f32, Error> {

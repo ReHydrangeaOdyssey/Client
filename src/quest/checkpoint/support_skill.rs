@@ -50,12 +50,14 @@ pub struct SupportSkillUpdate {
     pub instance_id: u32,
     pub previous_hp: f32,
     pub hp: f32,
+    pub max_hp: f32,
     pub statuses: Vec<u8>,
 }
 
 struct SupportDisplayState {
     instance_id: u32,
     hp: f32,
+    max_hp: f32,
     statuses: Vec<u8>,
 }
 
@@ -168,6 +170,7 @@ impl RestoredWave {
                 SupportDisplayState {
                     instance_id: placed.instance_id,
                     hp: actor.hp.current_hp,
+                    max_hp: actor.hp.max_hp,
                     statuses: actor
                         .status_abnormalities
                         .iter()
@@ -182,6 +185,14 @@ impl RestoredWave {
         &self,
         previous: Vec<SupportDisplayState>,
     ) -> Vec<SupportSkillUpdate> {
+        self.display_changes(previous, None)
+    }
+
+    fn display_changes(
+        &self,
+        previous: Vec<SupportDisplayState>,
+        attack_source: Option<u32>,
+    ) -> Vec<SupportSkillUpdate> {
         previous
             .into_iter()
             .zip(self.roster.allies.iter().chain(&self.roster.enemies))
@@ -194,7 +205,9 @@ impl RestoredWave {
                         .map(|status| status.status_id as u8)
                 };
                 if before.instance_id == after.instance_id
-                    && before.hp == actor.hp.current_hp
+                    && (attack_source.is_some_and(|id| id != before.instance_id)
+                        || before.hp == actor.hp.current_hp)
+                    && before.max_hp == actor.hp.max_hp
                     && before.statuses.iter().copied().eq(statuses())
                 {
                     return None;
@@ -203,6 +216,7 @@ impl RestoredWave {
                     instance_id: after.instance_id,
                     previous_hp: before.hp,
                     hp: actor.hp.current_hp,
+                    max_hp: actor.hp.max_hp,
                     statuses: statuses().collect(),
                 })
             })
@@ -216,8 +230,13 @@ impl RestoredWave {
         sources: &Sources,
     ) -> Option<SkillPlan> {
         let skill = sources.skills.get(&skill_id)?;
+        if skill.unresolved_rule().is_some() {
+            return None;
+        }
         let values = skill.battle_values().ok()?;
-        let main = if values.main == MainEffect::NextNormalAttackDamage {
+        let main = if values.main == MainEffect::NextNormalAttackDamage
+            || super::combatant_state::SpecialCode::from_main(values.main).is_some()
+        {
             None
         } else {
             Some(skill.quest_main_component(0.0).ok()?)
@@ -260,6 +279,12 @@ impl RestoredWave {
                     let first_cast = std::iter::once(&battle.actor.skill_state)
                         .chain(battle.actor.uf_skill_state.iter())
                         .any(|slot| slot.skill_id == skill && slot.activation_count == 0);
+                    if let Some(code) =
+                        super::combatant_state::SpecialCode::from_main(plan.values.main)
+                    {
+                        return !battle.has_special(code)
+                            && (plan.values.main != MainEffect::NormalAttackDamage || first_cast);
+                    }
                     return first_cast
                         && (!battle
                             .next_normal_attack
@@ -435,6 +460,7 @@ impl RestoredWave {
             });
         };
         if main.component.effect.effect_id == SkillEffectID::Attack {
+            let previous = self.support_display_state();
             let hits = self.execute_attack_skill(
                 caster,
                 &sources.skills[&reservation.skill_id],
@@ -446,7 +472,7 @@ impl RestoredWave {
                 reservation,
                 targets,
                 hits,
-                support_updates: Vec::new(),
+                support_updates: self.display_changes(previous, Some(reservation.instance_id)),
             });
         }
         let previous = self.support_display_state();

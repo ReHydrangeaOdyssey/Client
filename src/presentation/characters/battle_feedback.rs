@@ -111,8 +111,18 @@ impl Characters {
     pub fn confirm_support(&mut self, update: &Value) -> Outcome {
         let id = &update["instance_id"];
         let (hp, statuses) = Self::support_inputs(update)?;
-        let movement =
-            self.present_confirmed_motion(id, |motion| motion.confirm_support(hp, Some(statuses)))?;
+        let maximum = update
+            .get("max_hp")
+            .map(|value| {
+                value
+                    .as_f64()
+                    .map(|value| value as f32)
+                    .ok_or("Invalid confirmed maximum HP")
+            })
+            .transpose()?;
+        let movement = self.present_confirmed_motion(id, |motion| {
+            motion.confirm_support(hp, maximum, Some(statuses))
+        })?;
         let target = self
             .values
             .get_mut(&id.to_string())

@@ -59,6 +59,7 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut victim = recipient.battle.actor.clone();
         let previous_hp = victim.hp.current_hp;
+        let damage = recipient.battle.hit_damage(damage);
         let resolved =
             super::damage_math::resolve_damage(&mut victim, damage, sources, &mut random)?;
         let remaining_hp = resolved.remaining_hp;

@@ -49,11 +49,20 @@ pub struct AttackSkillTargets {
     cells: Vec<SkillTargetCell>,
     remaining_random: u32,
     next_fixed: usize,
+    fixed_repeats: usize,
 }
 
 impl AttackSkillTargets {
     pub(super) fn random_hits_remaining(&self) -> u32 {
         self.remaining_random
+    }
+
+    pub(super) fn fixed_group(&self, index: usize) -> u32 {
+        if self.cells.is_empty() {
+            0
+        } else {
+            (index / self.cells.len()) as u32
+        }
     }
 
     /// Pull one target immediately before resolving its hit, keeping target and damage draws interleaved.
@@ -63,7 +72,10 @@ impl AttackSkillTargets {
             let index = random.next_bounded(self.cells.len() as u32) as usize;
             return self.cells.get(index).copied();
         }
-        let result = self.cells.get(self.next_fixed).copied()?;
+        if self.next_fixed >= self.cells.len() * self.fixed_repeats {
+            return None;
+        }
+        let result = self.cells[self.next_fixed % self.cells.len()];
         self.next_fixed += 1;
         Some(result)
     }
@@ -158,7 +170,7 @@ impl RestoredWave {
             return false;
         };
         additional.iter().any(|effect| match effect {
-            DoubleDamagePerHit { .. } => false,
+            DoubleDamagePerHit { .. } | IgnoreDefense | HitStatus { .. } | SelfDamage => false,
             SelfBuff { magnitude, .. } => *magnitude > 0.0,
             HealSelf { .. } => actor.hp.current_hp < actor.hp.max_hp,
             CancelEnemyBuff => enemies.iter().any(|target| {
@@ -191,11 +203,8 @@ impl RestoredWave {
             let (_, max) = component
                 .random_hit_range
                 .ok_or(Error::InvalidValue("Quest random Skill hit count"))?;
-            let width = max - targets.remaining_random + 1;
-            // Hit count = minimum + Uniform(0, maximum − minimum), with no draw for a fixed count.
-            if width > 1 {
-                targets.remaining_random += self.controls.random.next_bounded(width);
-            }
+            targets.remaining_random =
+                weighted_hit_count(targets.remaining_random, max, &mut self.controls.random)?;
         }
         Ok(targets)
     }
@@ -256,6 +265,7 @@ impl RestoredWave {
             cells,
             remaining_random: 0,
             next_fixed: 0,
+            fixed_repeats: if component.code == "V_LINE_3" { 3 } else { 1 },
         };
         if targets.cells.is_empty() {
             return Ok(targets);
@@ -316,4 +326,25 @@ impl RestoredWave {
         }
         Ok(targets)
     }
+}
+
+fn weighted_hit_count(min: u32, max: u32, random: &mut Random) -> Result<u32, Error> {
+    if min == max {
+        return Ok(min);
+    }
+    if !(1..=7).contains(&min) || !(min..=7).contains(&max) {
+        return Err(Error::InvalidValue("Quest random Skill hit count"));
+    }
+    let mut candidates = Vec::new();
+    for (offset, low) in (min..=min + (max - min) / 2).enumerate() {
+        let high = max - offset as u32;
+        // Each successive layer contributes (offset + 1)² copies of its endpoints.
+        for _ in 0..(offset + 1).pow(2) {
+            candidates.push(low);
+            if high != low {
+                candidates.push(high);
+            }
+        }
+    }
+    Ok(candidates[random.next_bounded(candidates.len() as u32) as usize])
 }

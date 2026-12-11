@@ -16,6 +16,7 @@ pub(super) fn evaluate(
     source: &CharacterBattle,
     recipient: &mut CharacterBattle,
     covered: bool,
+    immune: bool,
     sources: &Sources,
     random: &mut Random,
 ) -> Outcome {
@@ -59,7 +60,7 @@ pub(super) fn evaluate(
             applied: None,
         };
     }
-    let applied = status::apply(recipient, status).then_some(status);
+    let applied = (!immune && status::apply(recipient, status)).then_some(status);
     Outcome {
         source_slot: Some(slot),
         applied,

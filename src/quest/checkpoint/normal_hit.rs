@@ -332,13 +332,18 @@ impl RestoredWave {
                 &source.battle.actor,
                 &mut defender,
                 cover.is_some(),
+                target
+                    .battle
+                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill),
                 sources,
                 &mut random,
             )
         } else {
             super::normal_status::Outcome::default()
         };
-        let damage = super::damage_math::normal(input, &mut random)?;
+        let damage = target
+            .battle
+            .hit_damage(super::damage_math::normal(input, &mut random)?);
         let survived = super::damage_math::resolves_lethal_survival(
             &mut defender,
             before_hp,

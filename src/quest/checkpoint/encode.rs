@@ -39,7 +39,8 @@ fn combatant(placed: &PlacedCombatant, ally: bool) -> Result<Value, String> {
             })).collect::<Vec<_>>(),
             "skill_temporary_effects":battle.temporary_skills,
             "skill_reaction_used_effects":battle.skill_reaction_used_effects.iter().map(|effect| *effect as u32).collect::<Vec<_>>(),
-            "skill_next_attack_damage":battle.next_normal_attack
+            "skill_next_attack_damage":battle.next_normal_attack,
+            "skill_special_effects":battle.special_skills
         }
     });
     if ally {

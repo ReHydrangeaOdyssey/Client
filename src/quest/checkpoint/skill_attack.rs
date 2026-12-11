@@ -83,6 +83,7 @@ struct AttackDamage {
     fixed: bool,
     fixed_increase: f32,
     double_probability: Option<f32>,
+    ignore_defense: bool,
 }
 
 impl AttackDamage {
@@ -90,7 +91,6 @@ impl AttackDamage {
         &self,
         stats: Option<(f32, f32)>,
         weapon: CharacterAttribute,
-        index: usize,
         random: &mut Random,
     ) -> Result<f32, Error> {
         let base = if self.fixed {
@@ -98,24 +98,27 @@ impl AttackDamage {
             damage::fixed(self.value, self.fixed_increase, 0, 0.0)?
         } else {
             let (attack, defense) = stats.ok_or(Error::InvalidValue("Quest Skill RATE stats"))?;
-            // RATE base = MinimumAdjust((ATK − F) × R) × Skill × affinity × ramp.
-            let rolled = super::damage_math::rolled_base(attack, defense, random)?;
+            // RATE base = MinimumAdjust(fma(-coefficient, DEF, ATK) × R) × Skill × affinity.
+            let rolled = super::damage_math::rolled_base(
+                attack,
+                if self.ignore_defense { 0.0 } else { defense },
+                random,
+            )?;
             let adjusted = damage::minimum_adjust(rolled, random)?;
-            let (affinity, ramp) = match self.modifier {
-                AttackModifier::IncreasingDamage => (1.0, 1.0 + 0.1 * index as f32),
+            let affinity = match self.modifier {
                 AttackModifier::WeaponAffinity { advantage, .. }
                     if attribute(advantage) == weapon =>
                 {
-                    (1.5, 1.0)
+                    1.5
                 }
                 AttackModifier::WeaponAffinity { disadvantage, .. }
                     if attribute(disadvantage) == weapon =>
                 {
-                    (0.5, 1.0)
+                    0.7
                 }
-                _ => (1.0, 1.0),
+                _ => 1.0,
             };
-            adjusted * self.value * affinity * ramp
+            adjusted * self.value * affinity
         };
         // Final damage = base × the per-hit DAMAGE_X2 result, capped for RATE only.
         let amount = if self
@@ -202,6 +205,11 @@ impl RestoredWave {
         if !skill_power.is_finite() || skill_power < 0.0 {
             return Err(Error::InvalidValue("Quest attack Skill modifiers"));
         }
+        if skill.unresolved_rule().is_some() {
+            return Err(Error::InvalidValue(
+                "blocked_spec: unresolved Quest Skill rule",
+            ));
+        }
         let values = skill
             .battle_values()
             .map_err(|_| Error::InvalidValue("Quest attack Skill values"))?;
@@ -235,6 +243,9 @@ impl RestoredWave {
             modifier: code.modifier,
             fixed: code.fixed_damage,
             fixed_increase,
+            ignore_defense: values
+                .sub_effects
+                .contains(&AdditionalEffect::IgnoreDefense),
             double_probability: values.sub_effects.iter().find_map(|effect| match effect {
                 AdditionalEffect::DoubleDamagePerHit { probability } => Some(*probability),
                 _ => None,
@@ -253,6 +264,8 @@ impl RestoredWave {
         let random = component.effect.target_range == SkillTargetRange::Random;
         let repeat_count = if random {
             targets.random_hits_remaining()
+        } else if component.code == "V_LINE_3" {
+            3
         } else {
             1
         };
@@ -262,7 +275,7 @@ impl RestoredWave {
             let hit_group_index = if random {
                 repeat_count - targets.random_hits_remaining() - 1
             } else {
-                0
+                targets.fixed_group(hits.len())
             };
             let stats = if let Some(attack) = attack {
                 let (_, defense) = self
@@ -287,7 +300,6 @@ impl RestoredWave {
             let amount = plan.amount(
                 stats,
                 defender.battle.actor.attribute,
-                hits.len(),
                 &mut self.controls.random,
             )?;
             hits.push(self.apply_attack_skill_damage(
@@ -298,14 +310,69 @@ impl RestoredWave {
                 sources,
             )?);
         }
-        for effect in values
-            .sub_effects
-            .iter()
-            .filter(|effect| !matches!(effect, AdditionalEffect::DoubleDamagePerHit { .. }))
-        {
-            self.apply_post_skill_effect(caster, side, effect, skill_power)?;
+        for effect in values.sub_effects.iter().filter(|effect| {
+            !matches!(
+                effect,
+                AdditionalEffect::DoubleDamagePerHit { .. } | AdditionalEffect::IgnoreDefense
+            )
+        }) {
+            if let AdditionalEffect::HitStatus { probability } = *effect {
+                self.apply_confirmed_hit_status(target_side, &hits, probability, sources)?;
+            } else {
+                self.apply_post_skill_effect(caster, side, effect, skill_power)?;
+            }
         }
         Ok(hits)
+    }
+
+    fn apply_confirmed_hit_status(
+        &mut self,
+        side: Side,
+        hits: &[AttackSkillHit],
+        probability: Option<f32>,
+        sources: &Sources,
+    ) -> Result<(), Error> {
+        use game_logic::model::StatusAbnormalityID as Status;
+        const ORDER: [Status; 5] = [
+            Status::Poison,
+            Status::Blindness,
+            Status::Silence,
+            Status::RangeAttackDisabled,
+            Status::Coma,
+        ];
+        for hit in hits {
+            let target = self
+                .roster
+                .find_mut(side, hit.target_instance)
+                .ok_or(Error::InvalidFormation)?;
+            if target.battle.actor.hp.current_hp <= 0.0 {
+                continue;
+            }
+            let random = &mut self.controls.random;
+            let status = ORDER[random.next_bounded(ORDER.len() as u32) as usize];
+            if probability.is_some_and(|rate| !random.probability(rate))
+                || target
+                    .battle
+                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill)
+                || super::normal_status::resists(&mut target.battle.actor, status, sources, random)
+                || game_logic::status_abnormality::contains(&target.battle.actor, status)
+            {
+                continue;
+            }
+            if crate::quest::runtime::status::apply(&mut target.battle.actor, status)
+                && status == Status::Coma
+            {
+                super::wave_actions::clear_incapacitated_actions(
+                    &mut self.queues,
+                    &mut self.reserved_skills,
+                    &mut self.controls.panels,
+                    target.instance_id,
+                    random,
+                )?;
+                target.battle.timing.enabled = false;
+            }
+        }
+        Ok(())
     }
 
     fn apply_attack_skill_damage(
@@ -322,6 +389,7 @@ impl RestoredWave {
             .ok_or(Error::InvalidFormation)?;
         let mut actor = target.battle.actor.clone();
         let before = actor.hp.current_hp;
+        let amount = target.battle.hit_damage(amount);
         let resolved = super::damage_math::resolve_damage(
             &mut actor,
             amount,
@@ -383,6 +451,7 @@ mod tests {
             modifier: AttackModifier::None,
             fixed: false,
             fixed_increase: 1.0,
+            ignore_defense: false,
             double_probability: None,
         };
         // The first sample gives R = 1, and the next minimum-damage sample gives 250 + 30.
@@ -391,7 +460,6 @@ mod tests {
             .amount(
                 Some((f32::from_bits(0x43d6_2aaa), 385.0)),
                 CharacterAttribute::Slash,
-                0,
                 &mut random,
             )
             .unwrap();

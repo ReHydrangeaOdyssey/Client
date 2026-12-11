@@ -335,6 +335,7 @@ impl RestoredWave {
                     effect.remaining_turns = effect.remaining_turns.saturating_sub(1);
                     effect.remaining_turns != 0
                 });
+                placed.battle.tick_special_skills();
             }
             if update.woke || update.poison_damage > 0.0 || !released.is_empty() {
                 if update.woke {

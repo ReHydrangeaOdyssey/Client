@@ -159,6 +159,9 @@ impl RestoredWave {
             let status = data.status_abnormality_id;
             if !self.controls.random.probability(data.application_rate)
                 || resists(target, status, &mut self.controls.random)
+                || target
+                    .battle
+                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill)
             {
                 continue;
             }
@@ -270,6 +273,16 @@ impl RestoredWave {
             DoubleDamagePerHit { .. } => {
                 return Err(Error::InvalidValue("double damage must be applied per hit"));
             }
+            IgnoreDefense => {}
+            HitStatus { .. } => {
+                return Err(Error::InvalidValue(
+                    "Quest HIT status requires confirmed attack hits",
+                ));
+            }
+            SelfDamage if source.battle.actor.hp.current_hp > 0.0 => {
+                let hp = &mut source.battle.actor.hp;
+                hp.current_hp = 1.0_f32.min(hp.max_hp);
+            }
             SelfBuff { stat, magnitude } if source.battle.actor.hp.current_hp > 0.0 => {
                 let actor = &mut source.battle.actor;
                 let stat = match stat {
@@ -299,6 +312,7 @@ impl RestoredWave {
                     actor.buff_debuff_effect.attack_buff = 0.0;
                     actor.buff_debuff_effect.defense_buff = 0.0;
                     status_abnormality::update_buff_state(actor);
+                    target.battle.remove_special_buffs();
                 }
             }
             CancelFriendDebuff => {
@@ -333,7 +347,7 @@ impl RestoredWave {
                     battle.actor.status_abnormalities.clear();
                 }
             }
-            SelfBuff { .. } | HealSelf { .. } => {}
+            SelfBuff { .. } | HealSelf { .. } | SelfDamage => {}
         }
         Ok(())
     }

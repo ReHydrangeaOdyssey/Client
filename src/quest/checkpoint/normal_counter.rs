@@ -169,7 +169,11 @@ impl RestoredWave {
             self.controls.random = random;
             return Ok(None);
         }
-        let damage = super::damage_math::secondary(attack, defense, &mut random)?;
+        let damage = attacker.battle.hit_damage(super::damage_math::secondary(
+            attack,
+            defense,
+            &mut random,
+        )?);
         let mut victim = attacker.battle.actor.clone();
         let resolved =
             super::damage_math::resolve_damage(&mut victim, damage, sources, &mut random)?;

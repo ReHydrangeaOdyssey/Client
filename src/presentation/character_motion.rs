@@ -171,31 +171,45 @@ impl Motion {
     }
 
     pub(super) fn confirm_heal(&mut self, hp: f32) -> Outcome {
-        self.confirm_support(hp, None)
+        self.confirm_support(hp, None, None)
     }
 
-    pub(super) fn confirm_support(&mut self, hp: f32, statuses: Option<Vec<u8>>) -> Outcome {
-        self.confirm_recovery(hp, statuses, false)
+    pub(super) fn confirm_support(
+        &mut self,
+        hp: f32,
+        maximum: Option<f32>,
+        statuses: Option<Vec<u8>>,
+    ) -> Outcome {
+        self.confirm_recovery(hp, maximum, statuses, false)
     }
 
     pub(super) fn confirm_revival(&mut self, hp: f32, statuses: Vec<u8>) -> Outcome {
-        self.confirm_recovery(hp, Some(statuses), true)
+        self.confirm_recovery(hp, None, Some(statuses), true)
     }
 
-    fn confirm_recovery(&mut self, hp: f32, statuses: Option<Vec<u8>>, revived: bool) -> Outcome {
+    fn confirm_recovery(
+        &mut self,
+        hp: f32,
+        maximum: Option<f32>,
+        statuses: Option<Vec<u8>>,
+        revived: bool,
+    ) -> Outcome {
         let mut next = self.clone();
         let conditions = next
             .conditions
             .as_mut()
             .ok_or("Battle display conditions required")?;
-        if !hp.is_finite()
+        let maximum = maximum.unwrap_or(conditions.max_hp);
+        if !maximum.is_finite()
+            || !hp.is_finite()
             || hp <= 0.0
-            || hp > conditions.max_hp
+            || hp > maximum
             || (conditions.incapacitated && !revived)
         {
             return Err("Invalid confirmed support HP");
         }
         conditions.hp = hp;
+        conditions.max_hp = maximum;
         conditions.incapacitated = false;
         if let Some(statuses) = statuses {
             conditions.statuses = statuses;

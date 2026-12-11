@@ -371,7 +371,8 @@ impl RestoredWave {
                         instance_id,
                         side,
                         panel,
-                        next_attack_multiplier: 1.0 + bonus,
+                        next_attack_multiplier: 1.0
+                            + (bonus + ((1.0 + actor.battle.special_values.attack_bonus) - 1.0)),
                         next_attack_sources,
                     });
             self.controls.panels = *self.queues.panels();

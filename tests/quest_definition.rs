@@ -121,7 +121,7 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             "buff_debuff_state":0,"buff_debuff_effect":{"attack_buff":"00000000","attack_debuff":"00000000",
                 "defense_buff":"00000000","defense_debuff":"00000000"},
             "status_abnormalities":[],"skill_state":{"skill_id":skill_id,"activation_count":0},
-            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_reaction_used_effects":[],"skill_next_attack_damage":[]
+            "uf_skill_state":null,"ability_states":ability_states,"skill_temporary_effects":[],"skill_reaction_used_effects":[],"skill_next_attack_damage":[],"skill_special_effects":[]
         })
     };
     let snapshot = json!({
@@ -187,6 +187,30 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
                 .is_err()
         );
     }
+    sources.characters.get_mut(&1009).unwrap().loadout.skill = 1;
+    let temporary_hp = reorsg_client::assets::master_source::parse_published_csv(concat!(
+        "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n",
+        "77,,,SELF_BUFF_MAX_HP,,2,0,0\n"
+    )).unwrap().pop().unwrap();
+    sources.skills.insert(77, temporary_hp);
+    sources.characters.get_mut(&1009).unwrap().loadout.skill = 77;
+    let mut boosted_snapshot = snapshot.clone();
+    let state = &mut boosted_snapshot["ally_states"][0]["state"];
+    state["hp"] = json!("42f00000"); // 120 HP is above the base maximum of 100.
+    state["skill_state"]["skill_id"] = json!(77);
+    state["skill_special_effects"] = json!([
+        {"source_skill_id":77, "code":"SELF_BUFF_MAX_HP", "remaining_turns":17}
+    ]);
+    let boosted_roster =
+        reorsg_client::quest::checkpoint::restore_roster(&boosted_snapshot, &sources, 11, 22)
+            .unwrap();
+    assert_eq!(boosted_roster.allies[0].battle.actor.hp.current_hp, 120.0);
+    assert_eq!(boosted_roster.allies[0].battle.actor.hp.max_hp, 130.0);
+    boosted_snapshot["ally_states"][0]["state"]["skill_special_effects"] = json!([]);
+    assert!(
+        reorsg_client::quest::checkpoint::restore_roster(&boosted_snapshot, &sources, 11, 22)
+            .is_err()
+    );
     sources.characters.get_mut(&1009).unwrap().loadout.skill = 1;
     let mut resumable = snapshot.clone();
     let hash = "a".repeat(64);
@@ -674,7 +698,8 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     )).unwrap()[0].quest_attack_component(0.0).unwrap();
     let mut expected_skill_random = restored.controls.random.clone();
     let original_random = expected_skill_random.clone();
-    let hit_count = 2 + expected_skill_random.next_bounded(4);
+    let candidates = [2, 5, 3, 4, 3, 4, 3, 4, 3, 4];
+    let hit_count = candidates[expected_skill_random.next_bounded(10) as usize];
     let mut targets = restored
         .prepare_attack_skill_targets(1, side, &attack)
         .unwrap();
@@ -3045,7 +3070,7 @@ fn quest_combatant_wire_rejects_removed_keys_and_derived_flag_mismatch() {
         "attack_debuff":"00000000","defense_buff":"00000000","defense_debuff":"00000000"},
         "status_abnormalities":[],"skill_state":{"skill_id":1,"activation_count":0},
         "uf_skill_state":null,"ability_states":[],"skill_temporary_effects":[],"skill_reaction_used_effects":[3,12],
-        "skill_next_attack_damage":[{"source_skill_id":1,"damage_multiplier":"3f800000"}]
+        "skill_next_attack_damage":[{"source_skill_id":1,"damage_multiplier":"3f800000"}],"skill_special_effects":[]
     });
     let mut ally = state.clone();
     let slot = json!({"ability_id":0,"activation_count":0,"activated_this_turn":false,"ally_ko_stack_count":0});

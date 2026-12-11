@@ -29,7 +29,46 @@ pub struct CombatantState {
     ability_states: Vec<AbilityState>,
     skill_temporary_effects: Vec<SavedTemporarySkill>,
     skill_reaction_used_effects: Vec<u32>,
-    skill_next_attack_damage: Vec<SavedNextAttack>,
+    pub(super) skill_next_attack_damage: Vec<SavedNextAttack>,
+    pub(super) skill_special_effects: Vec<SavedSpecialSkill>,
+    #[serde(skip)]
+    pub(super) special_values: SpecialValues,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum SpecialCode {
+    SelfBuffNormalAttackDamage,
+    SelfBuffMaxHp,
+    SelfImmuneEnemyStatusSkill,
+    SelfNullifyReceivedDamage,
+}
+
+impl SpecialCode {
+    pub(super) fn from_main(effect: MainEffect) -> Option<Self> {
+        Some(match effect {
+            MainEffect::NormalAttackDamage => Self::SelfBuffNormalAttackDamage,
+            MainEffect::MaxHp => Self::SelfBuffMaxHp,
+            MainEffect::StatusImmunity => Self::SelfImmuneEnemyStatusSkill,
+            MainEffect::DamageNullification => Self::SelfNullifyReceivedDamage,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SavedSpecialSkill {
+    pub source_skill_id: u32,
+    pub code: SpecialCode,
+    #[serde(deserialize_with = "present_option")]
+    pub remaining_turns: Option<u32>,
+}
+
+#[derive(Default)]
+pub(super) struct SpecialValues {
+    pub attack_bonus: f32,
+    pub max_hp_bonus: f32,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -97,11 +136,15 @@ pub struct RestoredCombatant {
     pub temporary_skills: Vec<SavedTemporarySkill>,
     pub skill_reaction_used_effects: BTreeSet<AbilityEffectID>,
     pub next_normal_attack: Vec<SavedNextAttack>,
+    pub(super) special_skills: Vec<SavedSpecialSkill>,
+    pub(super) base_max_hp: f32,
+    pub(super) special_values: SpecialValues,
 }
 
 impl RestoredCombatant {
     pub(super) fn new_battle(actor: CharacterBattle, speed: u8) -> Result<Self, game_logic::Error> {
         Ok(Self {
+            base_max_hp: actor.hp.max_hp,
             actor,
             timing: crate::quest::runtime::order::Timing::new(speed, speed)?,
             individual_turn_count: 0,
@@ -109,6 +152,8 @@ impl RestoredCombatant {
             temporary_skills: Vec::new(),
             skill_reaction_used_effects: BTreeSet::new(),
             next_normal_attack: Vec::new(),
+            special_skills: Vec::new(),
+            special_values: SpecialValues::default(),
         })
     }
 }
@@ -121,6 +166,9 @@ pub fn restore_combatant(
     wave: u32,
 ) -> Result<RestoredCombatant, String> {
     let state = CombatantState::deserialize(state).map_err(|error| error.to_string())?;
+    if !state.skill_special_effects.is_empty() {
+        return Err("Saved Quest special Skills require verified Master and Formation".into());
+    }
     state.restore(actor, ally, wave)
 }
 
@@ -133,6 +181,9 @@ impl CombatantState {
     ) -> Result<RestoredCombatant, String> {
         let state = self;
         state.validate(ally, wave)?;
+        let base_max_hp = actor.hp.max_hp;
+        // Effective maximum = base maximum × (1 + saved Skill's derived correction).
+        actor.hp.max_hp = base_max_hp * (1.0 + state.special_values.max_hp_bonus);
         let hp = state.hp.value();
         if wave == 0 || !actor.hp.max_hp.is_finite() || hp > actor.hp.max_hp {
             return Err("Invalid saved Quest combatant HP or Wave".into());
@@ -193,6 +244,9 @@ impl CombatantState {
             temporary_skills: state.skill_temporary_effects,
             skill_reaction_used_effects,
             next_normal_attack: state.skill_next_attack_damage,
+            special_skills: state.skill_special_effects,
+            base_max_hp,
+            special_values: state.special_values,
         })
     }
 }
@@ -301,6 +355,13 @@ impl CombatantState {
                 return Err("Saved Quest temporary effect does not match its source");
             }
         }
+        for effect in &self.skill_special_effects {
+            if main_effect(effect.source_skill_id).and_then(SpecialCode::from_main)
+                != Some(effect.code)
+            {
+                return Err("Saved Quest special Skill does not match its source");
+            }
+        }
         if self.skill_next_attack_damage.iter().any(|effect| {
             main_effect(effect.source_skill_id) != Some(MainEffect::NextNormalAttackDamage)
         }) {
@@ -367,13 +428,25 @@ impl CombatantState {
         }
         let mut sources = BTreeSet::new();
         // Maximum individual multiplier = 1 + ((7 - 1) × 0.35) × (1 + 0.5).
-        let maximum = 1.0_f32 + (6.0_f32 * 0.35) * 1.5;
+        let maximum = 1.0_f32 + (7.0_f32 * 0.35) * 1.5;
         for effect in &self.skill_next_attack_damage {
             if !owns(effect.source_skill_id)
                 || !(1.0..=maximum).contains(&effect.damage_multiplier.value())
                 || !sources.insert(effect.source_skill_id)
             {
                 return Err("Invalid saved Quest next-attack Skill");
+            }
+        }
+        let mut codes = BTreeSet::new();
+        for effect in &self.skill_special_effects {
+            let duration_valid = match effect.code {
+                SpecialCode::SelfNullifyReceivedDamage => effect.remaining_turns.is_none(),
+                _ => effect
+                    .remaining_turns
+                    .is_some_and(|turns| (1..=20).contains(&turns)),
+            };
+            if !owns(effect.source_skill_id) || !duration_valid || !codes.insert(effect.code) {
+                return Err("Invalid saved Quest special Skill");
             }
         }
         Ok(())
