@@ -1,6 +1,28 @@
 import {assetPolicy} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {dictionaryText, FILENAME, GENERATIONS_PATH} from "./dictionary-generation-files.js";
+import {verifyPublishedDictionary} from "./published-dictionary.js";
+
+export const RUNTIME_DICTIONARY_EXTENSIONS = Object.freeze(["png","jpg","hca","usm","plist","exportjson"]);
+
+export function releaseRuntimeDictionary(dictionary) {
+  dictionary?.audio?.free?.();
+}
+
+export async function readRuntimeDictionarySnapshot(readFile, {active, localAssetSource}) {
+  const publishedPaths = active?.dictionary_version !== undefined
+    ? await verifyPublishedDictionary(active, readFile) : new Map();
+  const dictionaries = new Map();
+  try {
+    for (const extension of RUNTIME_DICTIONARY_EXTENSIONS) {
+      dictionaries.set(extension, await readRuntimeDictionary(readFile, extension, {active, localAssetSource}));
+    }
+    return {dictionaries, publishedPaths};
+  } catch (error) {
+    releaseRuntimeDictionary(dictionaries.get("hca"));
+    throw error;
+  }
+}
 
 export async function readRuntimeDictionary(readFile, extension, {optional = false, active = null, localAssetSource = false} = {}) {
   const key = extension.toLowerCase();

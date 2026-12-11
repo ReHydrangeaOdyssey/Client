@@ -7,12 +7,11 @@ import {verifyStoredAsset} from "../data/storage/asset-verification.js";
 import {dictionaryText, FILENAME, GENERATIONS_PATH} from "../data/dictionary/dictionary-generation-files.js";
 import {readRuntimeDictionaryPointer} from "../data/dictionary/dictionary-pointer.js";
 import {policy as dictionaryPolicy} from "../data/dictionary/dictionary-policy.js";
-import {verifyPublishedDictionary} from "../data/dictionary/published-dictionary.js";
-import {readRuntimeDictionary} from "../data/dictionary/runtime-dictionary.js";
+import {readRuntimeDictionary, readRuntimeDictionarySnapshot, releaseRuntimeDictionary,
+  RUNTIME_DICTIONARY_EXTENSIONS} from "../data/dictionary/runtime-dictionary.js";
 import {selectedClientBuild} from "../data/client-build/client-build-storage.js";
 
 import {rustCore} from "../shared/rust-core.js";
-const EXTENSIONS=["png","jpg","hca","usm","plist","exportjson"];
 function extensionOf(name) { return name.split(".").at(-1).toLowerCase(); }
 // Increment the contract for a use when its accepted inputs or decoding rules change.
 const PARSER_CONTRACT = Object.freeze({scene_image:1, scene_animation:1, sprite_atlas:1, bgm:1, se:1, voice:1, usm:1});
@@ -23,9 +22,6 @@ function pathKey(path) {
   return result.value;
 }
 function safeAsset(path) { return typeof path === "string" && rustCore().safe_scene_asset(path); }
-function releaseDictionaryIndex(dictionary) {
-  dictionary?.audio?.free?.();
-}
 export function dictionaryPaths(data, extension) {
   const result = assetPolicy("dictionary", data, extension);
   if (!result.ok) throw new Error(result.error);
@@ -90,12 +86,12 @@ export class SceneAssets {
       const dictionary = await readRuntimeDictionary(parts => this.readFile(parts), extension,
         {optional, localAssetSource:this.localAssetSource});
       if (epoch !== this.#dictionaryEpoch) {
-        releaseDictionaryIndex(dictionary);
+        releaseRuntimeDictionary(dictionary);
         throw new Error("素材辞書の読込中に保存状態が変更されました。");
       }
       if (!dictionary) return new Set();
       if (!this.dictionaries.has(extension)) this.dictionaries.set(extension, dictionary);
-      else releaseDictionaryIndex(dictionary);
+      else releaseRuntimeDictionary(dictionary);
     }
     return this.dictionaries.get(extension).paths;
   }
@@ -132,7 +128,7 @@ export class SceneAssets {
     extension = extension.toLowerCase();
     if (this.localAssetSource)
       throw new Error("素材取り込みに使用できない拡張子です: " + extension);
-    if (!EXTENSIONS.includes(extension))
+    if (!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))
       throw Object.assign(new Error("素材取り込みに使用できない拡張子です: " + extension),
         {supportCode: "ASSET_IMPORT_FORMAT_UNSUPPORTED"});
     let active;
@@ -159,20 +155,13 @@ export class SceneAssets {
   async #prepareDictionarySnapshot(candidate = null) {
     const epoch = this.#dictionaryEpoch;
     const active = candidate ?? (this.localAssetSource ? null : await this.#readActiveDictionary());
-    const publishedPaths = active?.dictionary_version !== undefined
-      ? await verifyPublishedDictionary(active, parts => this.readFile(parts)) : new Map();
-    const dictionaries = new Map();
-    try {
-      for (const extension of EXTENSIONS) {
-        dictionaries.set(extension, await readRuntimeDictionary(parts => this.readFile(parts), extension,
-          {active, localAssetSource:this.localAssetSource}));
-      }
-      if (epoch !== this.#dictionaryEpoch) throw new Error("素材辞書の読込中に保存状態が変更されました。");
-    } catch (error) {
-      releaseDictionaryIndex(dictionaries.get("hca"));
-      throw error;
+    const {dictionaries, publishedPaths} = await readRuntimeDictionarySnapshot(parts => this.readFile(parts),
+      {active, localAssetSource:this.localAssetSource});
+    if (epoch !== this.#dictionaryEpoch) {
+      releaseRuntimeDictionary(dictionaries.get("hca"));
+      throw new Error("素材辞書の読込中に保存状態が変更されました。");
     }
-    releaseDictionaryIndex(this.dictionaries.get("hca"));
+    releaseRuntimeDictionary(this.dictionaries.get("hca"));
     this.#dictionaryEpoch++;
     this.dictionaries = dictionaries;
     this.#publishedDictionaryPaths = publishedPaths;
@@ -183,7 +172,7 @@ export class SceneAssets {
     this.#dictionaryEpoch++;
     this.#dictionaryGenerationId = null;
     this.#dictionaryPreparation = null;
-    releaseDictionaryIndex(this.dictionaries.get("hca"));
+    releaseRuntimeDictionary(this.dictionaries.get("hca"));
     this.dictionaries.clear();
     this.#publishedDictionaryPaths.clear();
     this.#invalidateRuntimeAssets(previousGeneration, generation, reason);
@@ -307,7 +296,7 @@ export class SceneAssets {
     signal?.throwIfAborted();
     if(typeof file!=="string"||!file.startsWith("./assets/")||!safeAsset(file.slice(9)))throw new Error("Unsafe Scene asset path");
     const requested=file.slice(9), extension=extensionOf(requested);
-    if(!EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
+    if(!RUNTIME_DICTIONARY_EXTENSIONS.includes(extension))throw new Error("Unsupported asset extension: "+extension);
     const path = await this.canonicalAssetPath(requested, extension);
     if(!path)throw new Error("Asset path is not allowed by dictionary: "+file);
     this.#assetReads.get(signal)?.add("./assets/" + path);
