@@ -1977,6 +1977,14 @@ test("HTML game overlays use the visible Scene margins after rotation", t => {
   assert.equal(stored.get("--game-right"), "20px");
   assert.equal(stored.get("--game-top"), "230px");
   assert.equal(stored.get("--game-bottom"), "230px");
+  const view = renderer.view;
+  const revision = renderer.pointerLayoutRevision;
+  dimensions = {...dimensions,left:15};
+  window.devicePixelRatio = 2;
+  renderer.layout();
+  assert.equal(renderer.view, view);
+  assert.notEqual(renderer.pointerLayoutRevision, revision);
+  assert.equal(renderer.canvas.width, 720);
   dimensions = {width:1600,height:720};
   renderer.layout();
   assert.equal(stored.get("--game-left"), "160px");

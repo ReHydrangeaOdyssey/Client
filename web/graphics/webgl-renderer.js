@@ -76,12 +76,12 @@ export class WebGLRenderer {
   layout() {
     const rect=this.canvas.getBoundingClientRect();
     const inset = safeInsets(this.canvas);
-    if (!this.rect || rect.left !== this.rect.left || rect.top !== this.rect.top ||
-        rect.width !== this.rect.width || rect.height !== this.rect.height ||
-        Object.entries(inset).some(([side, value]) => this.insets?.[side] !== value)) {
+    const dimensionsChanged = rect.width !== this.rect?.width || rect.height !== this.rect?.height;
+    const insetsChanged = Object.entries(inset).some(([side, value]) => this.insets?.[side] !== value);
+    if (dimensionsChanged || insetsChanged || rect.left !== this.rect?.left || rect.top !== this.rect?.top) {
       this.pointerLayoutRevision = Symbol();
     }
-    const view = viewport(rect.width, rect.height, inset);
+    const view = dimensionsChanged || insetsChanged ? viewport(rect.width, rect.height, inset) : this.view;
     // Right and bottom margins = canvas extent − far edge of the visible game area.
     const gameRight = view ? rect.width - (view.left + view.width) : 0;
     const gameBottom = view ? rect.height - (view.top + view.height) : 0;
@@ -97,7 +97,14 @@ export class WebGLRenderer {
     }
     this.view=view;this.rect=rect;this.insets=inset;
     const dpr=window.devicePixelRatio||1;
-    const {width,height}=renderGeometry("size",rect.width,rect.height,dpr);
+    const previous = this.framebuffer;
+    if (rect.width !== previous?.cssWidth || rect.height !== previous?.cssHeight || dpr !== previous?.dpr) {
+      this.framebuffer = {
+        cssWidth:rect.width, cssHeight:rect.height, dpr,
+        ...renderGeometry("size", rect.width, rect.height, dpr),
+      };
+    }
+    const {width,height}=this.framebuffer;
     if(this.canvas.width!==width)this.canvas.width=width;if(this.canvas.height!==height)this.canvas.height=height;
   }
   clip(node) { return renderGeometry("clip", {clip:node.clip}, this.view); }
