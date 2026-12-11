@@ -1,6 +1,7 @@
 import {playbackPolicy} from "./playback-policy.js";
 import {demuxUsm} from "./usm-demux.js";
 import {createUsmPacketReader} from "./usm-packet-reader.js";
+import {verifyUsmVideo} from "./usm-video-verification.js";
 import * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 
@@ -22,37 +23,13 @@ async function open(blob,keyHex) {
   if(m.mpeg_codec===5){if(!avc.codec||!avc.pps||!avc.key)throw new Error("H264 SPS/PPS/IDR required");config.codec=avc.codec;}
   const supported=await VideoDecoder.isConfigSupported(config);if(!supported.supported)throw new Error("USM video codec unavailable on this browser");config=supported.config;
   const maskedPacket = source.firstMaskedPacket;
-  await verifyVideo(config, initial, maskedPacket ?? 0, read);
+  await verifyUsmVideo(config, initial, maskedPacket ?? 0, read, DECODE_QUEUE_TARGET);
   let audio=null;
   if(source.audio?.metadata&&source.audio.packets.length){const a=source.audio;audio={codec:a.metadata.audio_codec,sampleRate:a.metadata.sampling_rate,channels:a.metadata.num_channels,blob:new Blob(a.packets.map(p=>source.blob.slice(p.start,p.end)))};}
   readPacket = read;
   packetCount = source.video.packets.length;
   packet=0;pendingFrames=0;ended=false;
   return {width:m.width,height:m.height,audio,ignored:source.ignored,decrypted:key!==null&&maskedPacket!==null};
-}
-async function verifyVideo(probeConfig, initial, lastProbe, read) {
-  let proof = 0;
-  let failed = null;
-  const probe = new VideoDecoder({
-    output: frame => { proof++; frame.close(); },
-    error: error => { failed = error; },
-  });
-  try {
-    probe.configure(probeConfig);
-    for (let index = 0; index <= lastProbe; index++) {
-      const frames = index === 0 ? initial : (await read(index)).frames;
-      for (const frame of frames) {
-        while (probe.decodeQueueSize >= DECODE_QUEUE_TARGET && !failed)
-          await new Promise(resolve => probe.addEventListener("dequeue", resolve, {once: true}));
-        if (failed) throw new Error("USM video packet/key verification failed");
-        probe.decode(new EncodedVideoChunk(frame));
-      }
-    }
-    await probe.flush();
-    if (failed || !proof) throw new Error("USM video packet/key verification failed");
-  } finally {
-    if (probe.state !== "closed") probe.close();
-  }
 }
 async function pump() {
   if(pumping||!decoder||!readPacket||ended)return;pumping=true;const epoch=generation;
