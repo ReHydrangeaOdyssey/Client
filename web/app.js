@@ -1,5 +1,5 @@
 import {ServerRuntime} from "./api/server-runtime.js";
-import {installAudioSettings} from "./audio/audio-settings.js";
+import {installSettingsPanel} from "./settings/settings-panel.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
 import {prepareStartupBuild} from "./data/startup/startup-build.js";
@@ -25,8 +25,6 @@ import {showDictionaryRepair, showDictionaryUpdate} from "./data/dictionary/dict
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
-import {LocalDeletion} from "./data/local-deletion/local-deletion.js";
-import {LocalDeletionUI} from "./data/local-deletion/local-deletion-ui.js";
 import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
 import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
 import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
@@ -59,9 +57,7 @@ const recovery = document.querySelector("#recovery");
 const recoveryDescription = document.querySelector("#recovery-description");
 const openSettings = document.querySelector("#open-settings");
 const assetSettings = document.querySelector("#asset-settings");
-let audioSettings;
 let questStartSettings;
-let cacheClearUI;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
@@ -239,8 +235,7 @@ async function start(networkOnly, signal, updateDeadline) {
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   initializedSceneRuntime = runtime;
-  audioSettings ??= installAudioSettings(document.querySelector("#audio-settings"), assetSettings, () => activeAudio);
-  await audioSettings.loadSaved(audio);
+  await settingsPanel.loadAudio(audio);
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets));
     if (!dictionaries.ok) return Object.assign(dictionaries, {
@@ -427,45 +422,13 @@ startupDownloadCancel.addEventListener("click", () => {
   startupDownload.abort();
   message.textContent = "中止処理中…";
 });
-function showSettings() {
-  const title = activeRuntime?.active?.scene === "title";
-  if (starting || assetSettings.open || activeRuntime?.loading || (!title && recovery.hidden)) return;
-  activeView?.cancelPointer();
-  document.querySelector("#display-model-settings").hidden = !title;
-  const questSettings = document.querySelector("#quest-start-settings");
-  questSettings.hidden = !questStartSettings;
-  questSettings.open = false;
-  const audioForm = document.querySelector("#audio-settings");
-  const canSaveAudio = window.isSecureContext && navigator.storage?.getDirectory && navigator.locks;
-  audioForm.hidden = !title && !canSaveAudio;
-  document.querySelector("#settings-dictionary-update").hidden = !title;
-  document.querySelector("#settings-dictionary-repair").hidden = !title && !selectedClientBuild();
-  document.querySelector("#settings-distribution-repair").disabled = !title && (redownload.hidden || redownload.disabled);
-  if (questStartSettings && !cacheClearUI) {
-    const deletion = new LocalDeletion(() => {
-      activeRuntime?.questVoice?.stop();
-      activeView?.assets.invalidateRuntimeAssets("local_cache_deleted");
-      if (typeof BroadcastChannel !== "function") return;
-      const channel = new BroadcastChannel("reorsg-local-deletion");
-      channel.postMessage({changed:true});
-      channel.close();
-    });
-    cacheClearUI = new LocalDeletionUI(deletion, {cacheOnly:true, onComplete:() => location.reload()});
-  }
-  if (cacheClearUI) cacheClearUI.button.hidden = !questStartSettings;
-  assetSettings.showModal();
-  if (!title && canSaveAudio) {
-    audioSettings ??= installAudioSettings(audioForm, assetSettings, () => activeAudio);
-    void audioSettings.loadSaved(null);
-  }
-  void assetSettingsUI.load();
-}
-openSettings.addEventListener("click", showSettings);
-document.querySelector("#recovery-open-settings").addEventListener("click", showSettings);
-document.querySelector("#settings-credits").addEventListener("click", () => document.querySelector("#credits").showModal());
-assetSettings.addEventListener("cancel", event => event.preventDefault());
+const settingsPanel = installSettingsPanel({
+  assetSettings, openSettings, recovery, redownload,
+  readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
+  loadDictionarySettings:() => assetSettingsUI.load(),
+});
 function settingsBusy() {
-  return audioSettings?.busy || questStartSettings?.busy || cacheClearUI?.busy ||
+  return settingsPanel.busy ||
     activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
 }
 document.querySelector("#return-title").addEventListener("click", () => {
