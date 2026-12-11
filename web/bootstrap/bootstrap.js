@@ -45,7 +45,8 @@ function showAcquisitionFailure(failure, build) {
   const insufficient = failure.kind === "storage_full" || failure.name === "QuotaExceededError";
   const reported = insufficient ? {...failure, diagnostic:"insufficient_storage",
     exception:failure.exception ?? (failure instanceof Error ? failure : undefined)} : failure;
-  reportBootFailure("acquire_build", reported, build);
+  if (failure.diagnostic !== "startup_manifest_response_timeout")
+    reportBootFailure("acquire_build", reported, build);
   const message = insufficient
     ? "端末の空き容量が不足しています。空き容量を確保してから取得を再試行してください。"
     : failure.error ?? failure.message;
@@ -54,23 +55,47 @@ function showAcquisitionFailure(failure, build) {
   retry.hidden = false;
 }
 
-function requestBootstrap(worker, type, timeout = STARTUP_UPDATE_CHECK_TIMEOUT_MS, signal) {
+function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal, onManifestBoundary) {
   return new Promise(resolve => {
     const channel = new MessageChannel();
     const abort = () => channel.port1.postMessage({type:"abort"});
-    const timer = setTimeout(() => {
+    const deadline = timeout === null ? Infinity : performance.now() + timeout;
+    let received = false;
+    let finished = false;
+    function checkDeadline() {
+      if (finished || received || performance.now() < deadline) return;
       if (signal) abort();
-      finish({ok:false, reason:"bootstrap_worker_timeout"});
-    }, timeout);
-    function finish(result) {
+      finish({ok:false, reason:onManifestBoundary ? "startup_manifest_response_timeout" : "bootstrap_worker_timeout"});
+    }
+    const timer = timeout === null ? undefined : setTimeout(checkDeadline, timeout);
+    function stopTimer() {
       clearTimeout(timer);
+      globalThis.window?.removeEventListener?.("pageshow", checkDeadline);
+      document.removeEventListener?.("visibilitychange", checkDeadline);
+    }
+    globalThis.window?.addEventListener?.("pageshow", checkDeadline);
+    document.addEventListener?.("visibilitychange", checkDeadline);
+    function finish(result) {
+      finished = true;
+      stopTimer();
       signal?.removeEventListener("abort", abort);
       channel.port1.close();
       resolve(result);
     }
-    channel.port1.onmessage = event => finish(event.data);
+    channel.port1.onmessage = event => {
+      checkDeadline();
+      if (finished) return;
+      if (event.data?.type === "bootstrap-manifest-boundary" && onManifestBoundary) {
+        if (!received) {
+          received = true;
+          stopTimer();
+          onManifestBoundary(event.data.stage);
+        }
+      } else finish(event.data);
+    };
     try {
-      worker.postMessage({type, protocol:BOOTSTRAP_PROTOCOL}, [channel.port2]);
+      worker.postMessage({type, protocol:BOOTSTRAP_PROTOCOL, ...(onManifestBoundary && {manifestHeaders:true})},
+        [channel.port2]);
       signal?.addEventListener("abort", abort, {once:true});
       if (signal?.aborted) abort();
     } catch (exception) {
@@ -91,10 +116,7 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
   questRecovery.hidden = true;
   questAction.hidden = true;
   renderQuestRewards();
-  status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "ダウンロードチェック中";
-  const timer = setTimeout(() => {
-    status.textContent = "保存済みデータを確認中です。";
-  }, STARTUP_UPDATE_CHECK_TIMEOUT_MS);
+  status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "保存済みデータを確認中です。";
   try {
     if (!window.isSecureContext || !navigator.serviceWorker)
       throw new Error("HTTPS と Service Worker に対応したブラウザーが必要です。");
@@ -154,18 +176,16 @@ async function boot(forceRecovery = ["build", "quest"].includes(requestedRecover
       questRecovery.hidden = false;
     }
     retry.hidden = false;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
 function startInitialAcquisition() {
   if (!initialAcquisitionPending || install.hidden || !navigator.serviceWorker?.controller) return;
   initialAcquisitionPending = false;
-  void acquire(false);
+  void acquire(false, false, true);
 }
 
-async function acquire(repairing, allowPartial = false) {
+async function acquire(repairing, allowPartial = false, startupCheck = false) {
   if (install.disabled) return;
   initialAcquisitionPending = false;
   const download = repairing ? null : new AbortController();
@@ -191,9 +211,15 @@ async function acquire(repairing, allowPartial = false) {
   try {
     const controller = navigator.serviceWorker.controller;
     if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
-    prepared = !repairing && initialPrepared?.controller === controller ? initialPrepared.prepared
-      : await requestBootstrap(controller, repairing ? "bootstrap-repair-prepare" : "bootstrap-prepare",
-        BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal);
+    if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
+    else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare");
+    else {
+      status.textContent = "ダウンロードチェック中";
+      const timeout = startupCheck ? STARTUP_UPDATE_CHECK_TIMEOUT_MS : null;
+      prepared = await requestBootstrap(controller, "bootstrap-prepare", timeout, signal, () => {
+        if (!signal.aborted) status.textContent = "初回の配布目録を取得・検証しています…";
+      });
+    }
     if (!repairing && prepared?.ok) initialPrepared = {controller, prepared};
     signal?.throwIfAborted();
     let result = await acquirePrepared(prepared, repairing, signal, allowPartial);
@@ -253,6 +279,7 @@ function bootstrapPreparationFailure(prepared) {
     invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
     client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
     invalid_initial_stage:"中断した初回取得の記録が不正です。",
+    startup_manifest_response_timeout:"配布先から応答がありませんでした。接続を確認して再試行してください。",
   };
   return {ok:false, path:prepared?.path ?? "static_manifest.json",
     logContext:prepared?.logContext,

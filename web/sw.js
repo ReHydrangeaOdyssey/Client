@@ -200,7 +200,9 @@ self.addEventListener("message", event => {
     if (port && controller) port.onmessage = message => {
       if (message.data?.type === "abort") controller.abort();
     };
-    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal).then(
+    const onManifestBoundary = event.data.manifestHeaders === true
+      ? stage => port?.postMessage({type:"bootstrap-manifest-boundary", stage}) : undefined;
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal, onManifestBoundary).then(
       result => port?.postMessage(result),
       error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:error.name})).finally(() => port?.close?.()));
     return;
@@ -360,9 +362,10 @@ async function validateBootstrapManifestIdentity(manifest, path, status, context
     });
 }
 
-async function fixedBootstrapRelease(signal) {
+async function fixedBootstrapRelease(signal, onHeaders) {
   const options = {cache:"no-store", mode:"same-origin", redirect:"error", signal};
   const latest = await fetch(bootstrapUrl(MANIFEST), options);
+  onHeaders?.();
   if (!latest.ok)
     throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
       {stage:"fetch_published_manifest"});
@@ -430,12 +433,12 @@ async function downloadBootstrap(cache) {
   }
 }
 
-async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", signal) {
+async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", signal, onManifestBoundary) {
   const repair = request !== "bootstrap-prepare";
   const state = await self.reorsgClientBuildState();
   if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
     return {ok:false, reason:"initial_install_unavailable"};
-  if (!repair) return prepareInitialBootstrapInstall(clientId, signal);
+  if (!repair) return prepareInitialBootstrapInstall(clientId, signal, onManifestBoundary);
   const activeCacheName = state.active.cacheName;
   const cached = request !== "bootstrap-replacement-prepare" && activeCacheName && await caches.has(activeCacheName)
     ? await cachedManifest(await caches.open(activeCacheName), state.active.manifestHash) : null;
@@ -463,7 +466,7 @@ async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", 
     ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
 }
 
-async function prepareInitialBootstrapInstall(clientId, signal) {
+async function prepareInitialBootstrapInstall(clientId, signal, onManifestBoundary) {
   const available = state => !state.active && !state.pending && !state.preparing && !state.dictionaryJournal;
   const unavailable = () => ({ok:false, reason:"initial_install_unavailable"});
   let state = await self.reorsgClientBuildState(current => {
@@ -473,7 +476,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
   });
   if (!available(state)) return unavailable();
   if (state.initialStage?.phase === "selecting") {
-    const release = await fixedBootstrapRelease(signal);
+    const release = await fixedBootstrapRelease(signal, () => onManifestBoundary?.("headers"));
     signal?.throwIfAborted();
     const stage = {phase:"staged", id:release.manifest.client_build_id, manifestHash:release.hash};
     await cacheInitialManifest(stage, release.raw);
@@ -482,7 +485,7 @@ async function prepareInitialBootstrapInstall(clientId, signal) {
       if (available(current) && current.initialStage?.phase === "selecting")
         return {...current, initialStage:stage};
     });
-  }
+  } else onManifestBoundary?.("resume");
   signal?.throwIfAborted();
   if (!available(state)) return unavailable();
   const stage = state.initialStage;

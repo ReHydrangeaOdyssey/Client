@@ -2,11 +2,11 @@ import {assetPolicy, boundary, digest, fetchBytes, ok, readBoundedBody} from "..
 import {corruptData, missingData} from "../distribution/distribution-errors.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 
-export async function checkPublishedClientBuild(activeBuild, signal) {
+export async function checkPublishedClientBuild(activeBuild, signal, pendingResponse) {
   const path = staticManifestPath;
   const limit = assetPolicy("jsonByteLimit");
   if (!limit.ok) return limit;
-  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal, pendingResponse});
   if (received.diagnostic === "size_mismatch")
     return {...corruptData("manifest", path, "json_size_limit_exceeded"), logContext:{
       stage:"fetch_published_manifest", expected_size:limit.value, actual_size:received.actualSize,

@@ -493,6 +493,13 @@ class AssetRouting(unittest.TestCase):
                              (root / "builds/7/static_manifest.json").read_bytes())
             self.assertEqual((root / "shared/error-log.js").read_bytes(),
                              (root / "builds/7/shared/error-log.js").read_bytes())
+            (source / "bootstrap/bootstrap.js").write_text("new bootstrap", encoding="utf-8")
+            files = build.static_file_entries(source, inputs[:-1])
+            next_build = build.build_manifest("next-version", 8, "a" * 40, files, {"files": []})
+            build.publish_build(root, source, next_build, lambda _: None)
+            self.assertEqual((root / "bootstrap.js").read_bytes(), b"new bootstrap")
+            self.assertEqual((root / "builds/7/bootstrap/bootstrap.js").read_bytes(),
+                             b"bootstrap/bootstrap.js")
 
 if __name__ == "__main__":
     unittest.main()

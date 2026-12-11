@@ -10,6 +10,7 @@ import {checkDistributionRevision, readDistributionManifest} from "../web/data/d
 import {checkPublishedClientBuild, readFixedClientBuild} from "../web/data/client-build/client-build-manifests.js";
 import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
 import {applyPublishedDictionary} from "../web/data/dictionary/dictionary-release-apply.js";
+import {discoverStartupUpdates, startStartupManifestRequest} from "../web/data/client-build/client-build-discovery.js";
 import {installClientBuildUpdate} from "../web/data/client-build/client-build-update.js";
 import {selectClientBuild} from "../web/data/client-build/client-build-storage.js";
 import {resolveStartupBuild} from "../web/data/client-build/client-build-startup.js";
@@ -978,7 +979,7 @@ test("Bootstrap exposes Quest recovery only from the verified saved Build withou
   assert.equal((await getModule()).type, "error");
 });
 
-test("Bootstrap opens the verified local Build after the update check display times out", async () => {
+test("Bootstrap opens the verified local Build without putting local state behind the network deadline", async () => {
   const source = await readFile(new URL("../web/bootstrap/bootstrap.js", import.meta.url), "utf8");
   const nodes = new Map();
   const querySelector = name => {
@@ -986,23 +987,14 @@ test("Bootstrap opens the verified local Build after the update check display ti
     return nodes.get(name);
   };
   const navigations = [];
-  let expireStartupCheck;
   const url = "https://client.test/play/";
   const registration = {scope:url, active:{postMessage(_message, [port]) {
-    expireStartupCheck();
     assert.equal(querySelector("#boot-status").textContent, "保存済みデータを確認中です。");
     port.postMessage({ok:true,ready:true,fixedBuildId:7});
     port.close();
   }}};
   const context = createContext({
-    URL, MessageChannel, clearTimeout,
-    setTimeout(callback, delay) {
-      if (delay === 2500) {
-        expireStartupCheck = callback;
-        return undefined;
-      }
-      return setTimeout(callback, delay);
-    },
+    URL, MessageChannel, performance, clearTimeout, setTimeout,
     window:{isSecureContext:true}, document:{querySelector},
     navigator:{serviceWorker:{getRegistration:async () => registration}},
     location:{href:url,replace:path => navigations.push(path)},
@@ -1032,7 +1024,7 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
   }};
   const attempts = [];
   const context = createContext({
-    URL, MessageChannel, AbortController, clearTimeout, setTimeout, document:{querySelector},
+    URL, MessageChannel, performance, AbortController, clearTimeout, setTimeout, document:{querySelector},
     navigator:{serviceWorker:{controller}}, location:{href:"https://client.test/play/"},
     attempt(prepared, signal) {
       assert.equal(signal.aborted, false);
@@ -1111,7 +1103,7 @@ test("Bootstrap leaves interrupted initial acquisition waiting after a page rest
     port.close();
   }};
   const context = createContext({
-    URL, MessageChannel, clearTimeout, setTimeout, document:{querySelector},
+    URL, MessageChannel, performance, clearTimeout, setTimeout, document:{querySelector},
     window:{isSecureContext:true}, location:{href:scope},
     navigator:{serviceWorker:{controller, getRegistration:async () => ({scope, active:controller})}},
   });
@@ -1140,7 +1132,7 @@ test("Bootstrap offers partial use only after binding it to a separate user acti
   }};
   const attempts = [];
   const context = createContext({
-    URL, MessageChannel, AbortController, clearTimeout, setTimeout, document:{querySelector},
+    URL, MessageChannel, performance, AbortController, clearTimeout, setTimeout, document:{querySelector},
     location:{href:scope}, navigator:{serviceWorker:{controller}},
     acquireCandidate(allowPartial) {
       attempts.push(allowPartial);
@@ -1254,11 +1246,9 @@ test("startup update discovery expires and aborts its requests without waiting f
     }
   });
   const signals = [];
-  let onOnline;
   let onPageShow;
   const mocks = {
     window:{isSecureContext:true,addEventListener(type,callback) {
-      if (type === "online") onOnline = callback;
       if (type === "pageshow") onPageShow = callback;
     }, removeEventListener(type) { if (type === "pageshow") onPageShow = undefined; }},
     document:{querySelectorAll:() => [],querySelector:() => null,addEventListener(){}},
@@ -1269,50 +1259,35 @@ test("startup update discovery expires and aborts its requests without waiting f
     },
   };
   for (const [key, value] of Object.entries(mocks)) Object.defineProperty(globalThis,key,{configurable:true,value});
+  mocks.document.removeEventListener = () => {};
   const begin = installClientBuildUpdate(() => true, () => {});
   const active = {id:7,manifestHash:"a".repeat(64)};
-  assert.deepEqual(await begin(active, performance.now() + 20), [null,null,null]);
-  assert.ok(signals.length > 0 && signals.every(signal => signal.aborted));
-  const actualClock = Object.getOwnPropertyDescriptor(globalThis, "performance");
-  let now = 10;
+  let now = 0;
   Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
-  const resumed = begin(active, 510);
-  now = 510;
-  onPageShow();
-  assert.deepEqual(await resumed, [null,null,null]);
-  assert.ok(signals.every(signal => signal.aborted));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(onPageShow, undefined);
-  Object.defineProperty(globalThis, "performance", actualClock);
-  const requests = signals.length;
-  await begin(active, performance.now() - 1);
-  assert.equal(signals.length, requests);
-  await new Promise(resolve => setImmediate(resolve));
+  for (const elapsed of [2500, 2501]) {
+    const request = startStartupManifestRequest();
+    const result = discoverStartupUpdates(active, request);
+    now += elapsed;
+    onPageShow();
+    assert.deepEqual(await result, [null,null,null]);
+    assert.equal(request.signal.aborted, true);
+    assert.equal(onPageShow, undefined);
+    await new Promise(resolve => setImmediate(resolve));
+  }
 
-  let policySignal;
-  let finishPolicy;
-  let foregroundRequests = 0;
-  mocks.navigator.locks.request = async (_name, _options, run) => run({});
-  globalThis.fetch = async (_url, options) => {
-    if (!options.signal) {
-      foregroundRequests++;
-      return new Response(null,{status:503});
-    }
-    if (options.headers["X-ReORSG-Update-Manifest"])
-      return new Response(null, {status:503});
-    policySignal = options.signal;
-    return new Promise(resolve => { finishPolicy = resolve; });
-  };
-  const results = await begin(active, performance.now() + 500);
-  assert.equal(results[0].value.httpStatus, 503);
-  assert.equal(results[1], null);
-  assert.equal(policySignal.aborted, false);
-  onOnline();
-  onOnline();
-  assert.equal(foregroundRequests,0);
-  finishPolicy(new Response(null, {status:503}));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(foregroundRequests,2,"one foreground check requests the Build and dictionary policy");
+  let sendHeaders;
+  let body;
+  globalThis.fetch = () => new Promise(resolve => { sendHeaders = resolve; });
+  const request = startStartupManifestRequest();
+  now += 2499;
+  sendHeaders(new Response(new ReadableStream({start(controller) { body = controller; }})));
+  assert.equal((await request.ready).status, "response");
+  now += 10000;
+  assert.equal(onPageShow, undefined);
+  assert.equal(request.signal.aborted, false);
+  body.enqueue(new TextEncoder().encode("manifest body"));
+  body.close();
+  assert.equal(await (await request.response).value.text(), "manifest body");
 
   let rejectOldLock;
   let lockRequests = 0;
@@ -1321,10 +1296,10 @@ test("startup update discovery expires and aborts its requests without waiting f
     return run({});
   };
   globalThis.fetch = async () => new Response(null,{status:503});
-  await begin(active,performance.now() + 500);
+  begin(active, startStartupManifestRequest());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lockRequests,1);
-  await begin({...active,active_revision:2},performance.now() + 500);
+  begin({...active,active_revision:2}, startStartupManifestRequest());
   rejectOldLock(new Error("superseded lock"));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(lockRequests,2,"the new Active retains its startup results while the old check stops");

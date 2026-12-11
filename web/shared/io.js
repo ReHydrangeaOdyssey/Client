@@ -63,18 +63,18 @@ export async function readBoundedBody(response, limit, onBytes = () => {}, signa
 }
 export async function fetchBytes(path, {
   networkOnly = false, updateManifest = false, updatePolicy = false, dictionaryRelease = false,
-  updateRevision = null, limit = null, signal, onBytes,
+  updateRevision = null, limit = null, signal, onBytes, pendingResponse,
 } = {}) {
   if (!localPath(path)) return fail("invalid distribution path");
   const root = fixedBuildScope();
   const url = root ? new URL(path, root).href : "./" + path;
-  const response = await boundary(() => fetch(url, {cache: "no-store",
+  const response = await (pendingResponse ?? boundary(() => fetch(url, {cache: "no-store",
     mode: "same-origin", redirect: "error", signal,
     headers: updateManifest ? {"X-ReORSG-Update-Manifest":"1"}
       : updatePolicy ? {"X-ReORSG-Update-Policy":"1"}
       : dictionaryRelease ? {"X-ReORSG-Dictionary-Release":"1"}
       : updateRevision ? {"X-ReORSG-Update-Revision":updateRevision}
-      : networkOnly ? {"X-ReORSG-Redownload":"1"} : {}}));
+      : networkOnly ? {"X-ReORSG-Redownload":"1"} : {}})));
   if (!response.ok) return Object.assign(response, {kind:"network", path});
   if (updateManifest && response.value.headers.has("X-ReORSG-Manifest-SHA256"))
     return {...fail("更新確認にはネットワークから取得した配布目録が必要です。"),

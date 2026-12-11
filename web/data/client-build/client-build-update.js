@@ -6,7 +6,7 @@ import {applyClientBuild} from "./client-build-apply.js";
 import {requestBuildWorker} from "../distribution/distribution-worker.js";
 import {discardUncommittedBuild} from "./client-build-storage.js";
 import {saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
-import {checkForStartup, updateManifestChecks} from "./client-build-discovery.js";
+import {discoverStartupUpdates, updateManifestChecks} from "./client-build-discovery.js";
 
 function suspendUpdateInput() {
   // A modal dialog in the top layer can escape inertness inherited from the document body.
@@ -285,14 +285,19 @@ export function installClientBuildUpdate(canApply, stopRuntime, onDictionaryRele
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") void check();
   });
-  return (build, deadline) => {
+  return (build, request) => {
     if (!activeBuild || activeBuild.manifestHash !== build.manifestHash || activeBuild.active_revision !== build.active_revision) {
       activeBuild = build;
       prepared = null;
       showActions();
     }
-    const {ready, discovery} = checkForStartup(activeBuild, deadline);
-    void check(false, discovery);
-    return ready;
+    if (request) {
+      const expected = activeBuild;
+      void request.ready.then(({status}) => {
+        if (status === "response" && activeBuild === expected) show("更新確認データ取得中…");
+      });
+      void check(false, discoverStartupUpdates(activeBuild, request));
+    }
+    else void check();
   };
 }

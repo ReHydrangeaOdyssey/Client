@@ -1,12 +1,13 @@
 import {boundary} from "../../shared/io.js";
+import {fixedBuildScope} from "../../shared/distribution-url.js";
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference} from "../dictionary/dictionary-update-policy.js";
 import {checkDictionaryRelease} from "../dictionary/dictionary-release.js";
 
 export const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
 
-export function updateManifestChecks(active, manual, signal) {
-  const build = boundary(() => checkPublishedClientBuild(active, signal));
+export function updateManifestChecks(active, manual, signal, pendingResponse) {
+  const build = boundary(() => checkPublishedClientBuild(active, signal, pendingResponse));
   const policy = boundary(() => fetchDictionaryPolicy(signal));
   const dictionary = boundary(async () => {
     const settings = await policy;
@@ -23,39 +24,46 @@ export function updateManifestChecks(active, manual, signal) {
   return [build, policy, dictionary];
 }
 
-export function checkForStartup(active, deadline) {
-  const completed = [null, null, null];
-  const remaining = deadline - performance.now();
-  if (remaining <= 0) {
-    const result = Promise.resolve(completed);
-    return {ready:result, discovery:result};
-  }
+export function startStartupManifestRequest() {
   const controller = new AbortController();
-  let timer;
-  let reachDeadline;
+  const deadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   const page = globalThis.window;
   const visibility = globalThis.document;
-  const expired = () => performance.now() >= deadline;
-  const checks = updateManifestChecks(active, false, controller.signal)
-    .map((pending, index) => pending.then(result => {
-      if (!controller.signal.aborted && !expired()) completed[index] = result;
-    }));
-  const timeout = new Promise(resolve => { reachDeadline = resolve; });
-  const expire = () => {
-    controller.abort();
-    reachDeadline();
-  };
-  const checkDeadline = () => { if (expired()) expire(); };
-  timer = setTimeout(expire, Math.max(0, Math.ceil(deadline - performance.now())));
+  let ended = false;
+  let resolveReady;
+  const ready = new Promise(resolve => { resolveReady = resolve; });
+  const timer = setTimeout(checkDeadline, Math.ceil(deadline - performance.now()));
   page?.addEventListener?.("pageshow", checkDeadline);
   visibility?.addEventListener?.("visibilitychange", checkDeadline);
-  // Optional dictionary checks may continue in the background within the same deadline.
-  const ready = Promise.race([checks[0], timeout]).then(() => completed.slice());
-  const discovery = Promise.race([Promise.all(checks), timeout]).then(() => completed).finally(() => {
+
+  function finish(status) {
+    if (ended) return;
+    ended = true;
     clearTimeout(timer);
     page?.removeEventListener?.("pageshow", checkDeadline);
     visibility?.removeEventListener?.("visibilitychange", checkDeadline);
-    controller.abort();
+    if (status === "timeout") controller.abort();
+    resolveReady({status, at:performance.now()});
+  }
+  function checkDeadline() {
+    if (performance.now() >= deadline) finish("timeout");
+  }
+  const root = fixedBuildScope();
+  const url = root ? new URL("static_manifest.json", root).href : "./static_manifest.json";
+  const response = boundary(() => fetch(url, {
+    cache:"no-store", mode:"same-origin", redirect:"error", signal:controller.signal,
+    headers:{"X-ReORSG-Update-Manifest":"1"},
+  })).then(result => {
+    checkDeadline();
+    const cached = result.ok && result.value.headers.has("X-ReORSG-Manifest-SHA256");
+    finish(result.ok && !cached ? "response" : "failed");
+    return result;
   });
-  return {ready, discovery};
+  return {ready, response, signal:controller.signal};
+}
+
+export async function discoverStartupUpdates(active, request) {
+  const {status} = await request.ready;
+  if (status === "timeout") return [null, null, null];
+  return Promise.all(updateManifestChecks(active, false, request.signal, request.response));
 }

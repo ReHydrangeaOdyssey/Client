@@ -127,12 +127,14 @@ def publish_build(root, source, document, validate_manifest, validate_assets=Non
             candidate.rename(destination)
         for path, artifact in BOOTSTRAP_FILES.items():
             target = root / path
-            if not target.exists():
+            # Existing installations use their verified Active Bootstrap copy.
+            # Refresh the public script for clients that do not have an Active Build.
+            if path == "bootstrap.js" or not target.exists():
                 staged = scratch / path
                 staged.parent.mkdir(parents=True, exist_ok=True)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 staged.write_bytes((destination / artifact).read_bytes())
-                staged.rename(target)
+                staged.replace(target)
         worker = scratch / "sw.js"
         worker.write_bytes((destination / "sw.js").read_bytes())
         worker.replace(root / "sw.js")
