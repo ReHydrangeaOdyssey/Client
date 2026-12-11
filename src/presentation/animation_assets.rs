@@ -69,14 +69,8 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         "texture" => {
             let name = a[0].as_str().ok_or("Missing display image")?;
             let textures = a[1].as_array().ok_or("Invalid animation textures")?;
-            let found: Vec<_> = textures
-                .iter()
-                .filter(|t| t["name"].as_str().is_some_and(|n| stem(n) == stem(name)))
-                .collect();
-            if found.len() > 1 {
-                return Err("Ambiguous animation texture");
-            }
-            Ok(found.first().map_or(Value::Null, |v| (*v).clone()))
+            texture(&index_textures(textures), name)
+                .map(|entry| entry.cloned().unwrap_or(Value::Null))
         }
         "textureBatch" => texture_batch(&a[0], &a[1]),
         "dimensions" => {
@@ -113,6 +107,26 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
 fn texture_batch(names: &Value, textures: &Value) -> Outcome {
     let names = names.as_array().ok_or("Invalid animation display names")?;
     let textures = textures.as_array().ok_or("Invalid animation textures")?;
+    let by_stem = index_textures(textures);
+    // Keep errors with their display so the adapter can validate images in authored order.
+    Ok(Value::Array(
+        names
+            .iter()
+            .map(|name| {
+                match name
+                    .as_str()
+                    .ok_or("Missing display image")
+                    .and_then(|name| texture(&by_stem, name))
+                {
+                    Ok(value) => json!({"ok":true,"value":value}),
+                    Err(error) => json!({"ok":false,"error":error}),
+                }
+            })
+            .collect(),
+    ))
+}
+
+fn index_textures(textures: &[Value]) -> HashMap<String, Option<&Value>> {
     let mut by_stem = HashMap::new();
     for texture in textures {
         if let Some(name) = texture["name"].as_str() {
@@ -122,20 +136,18 @@ fn texture_batch(names: &Value, textures: &Value) -> Outcome {
                 .or_insert(Some(texture));
         }
     }
-    // Keep errors with their display so the adapter can validate images in authored order.
-    Ok(Value::Array(
-        names
-            .iter()
-            .map(|name| match name.as_str() {
-                None => json!({"ok":false,"error":"Missing display image"}),
-                Some(name) => match by_stem.get(&stem(name)) {
-                    None => json!({"ok":true,"value":null}),
-                    Some(Some(texture)) => json!({"ok":true,"value":texture}),
-                    Some(None) => json!({"ok":false,"error":"Ambiguous animation texture"}),
-                },
-            })
-            .collect(),
-    ))
+    by_stem
+}
+
+fn texture<'a>(
+    index: &HashMap<String, Option<&'a Value>>,
+    name: &str,
+) -> Result<Option<&'a Value>, &'static str> {
+    match index.get(&stem(name)) {
+        None => Ok(None),
+        Some(Some(texture)) => Ok(Some(texture)),
+        Some(None) => Err("Ambiguous animation texture"),
+    }
 }
 
 pub(super) fn hit_timing(movements: &Value) -> Outcome {
