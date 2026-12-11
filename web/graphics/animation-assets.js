@@ -8,7 +8,9 @@ function plan(method,...args) {
   return readPlan(rustCore().animation_assets(method,JSON.stringify(args)));
 }
 function readPlan(response) {
-  const result=JSON.parse(response);
+  return planValue(JSON.parse(response));
+}
+function planValue(result) {
   if(!result.ok)throw new Error(result.error);
   return result.value;
 }
@@ -102,9 +104,17 @@ function geometryInput(matrix, image, px, py, fraction = 1) {
 }
 async function loadArmatureImages(model,deps) {
   // Validate all images in the set before publishing any part of it.
-  for(const armature of model.armatures.values())for(const bone of armature.bones.values())for(const d of bone.displays) {
+  const displays = [];
+  for (const armature of model.armatures.values()) {
+    for (const bone of armature.bones.values()) {
+      for (const display of bone.displays) displays.push(display);
+    }
+  }
+  if (!displays.length) return;
+  const textures = plan("textureBatch", displays.map(display => display.name), [...model.textures.values()]);
+  for (const [index, d] of displays.entries()) {
     if(d.type!==0)throw new Error("Unsupported animation display type: "+d.type);
-    const t=plan("texture",d.name,[...model.textures.values()]);
+    const t=planValue(textures[index]);
     const image=await deps.sprite(d.name,d.plist??t?.plist);
     if (!deps.inspect) {
       d.image = image;

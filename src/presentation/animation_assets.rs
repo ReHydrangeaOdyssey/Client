@@ -1,8 +1,9 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 #[cfg(target_arch = "wasm32")]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 fn stem(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -77,6 +78,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             }
             Ok(found.first().map_or(Value::Null, |v| (*v).clone()))
         }
+        "textureBatch" => texture_batch(&a[0], &a[1]),
         "dimensions" => {
             let t = &a[0];
             if !t.is_null()
@@ -111,6 +113,34 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
         }
         _ => Err("Unknown animation asset operation"),
     }
+}
+
+fn texture_batch(names: &Value, textures: &Value) -> Outcome {
+    let names = names.as_array().ok_or("Invalid animation display names")?;
+    let textures = textures.as_array().ok_or("Invalid animation textures")?;
+    let mut by_stem = HashMap::new();
+    for texture in textures {
+        if let Some(name) = texture["name"].as_str() {
+            by_stem
+                .entry(stem(name))
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some(texture));
+        }
+    }
+    // Keep errors with their display so the adapter can validate images in authored order.
+    Ok(Value::Array(
+        names
+            .iter()
+            .map(|name| match name.as_str() {
+                None => json!({"ok":false,"error":"Missing display image"}),
+                Some(name) => match by_stem.get(&stem(name)) {
+                    None => json!({"ok":true,"value":null}),
+                    Some(Some(texture)) => json!({"ok":true,"value":texture}),
+                    Some(None) => json!({"ok":false,"error":"Ambiguous animation texture"}),
+                },
+            })
+            .collect(),
+    ))
 }
 
 pub(super) fn hit_timing(movements: &Value) -> Outcome {
