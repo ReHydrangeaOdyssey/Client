@@ -100,6 +100,14 @@ impl Catalog {
             }
             return failure;
         }
+        if let Some(diagnostic) = blockers
+            .iter()
+            .find(|reason| reason.starts_with("blocked_spec:"))
+        {
+            let mut error = blocked_skill_readiness(diagnostic);
+            error["blockers"] = json!(blockers);
+            return error;
+        }
         json!({"ok":false,"kind":"unsupported","blockers":blockers,
             "error":"このQuestの開始に必要なデータが不足しているか、参照が一致していません。"})
     }
@@ -172,6 +180,11 @@ impl Catalog {
         }
         json!({"ok":true})
     }
+}
+
+fn blocked_skill_readiness(diagnostic: &str) -> Value {
+    json!({"ok":false,"kind":"blocked_spec","code":"QUEST_SKILL_BLOCKED_SPEC",
+        "diagnostic":diagnostic,"error":"このクエストには実行条件が未確定のSkillが含まれています。"})
 }
 
 impl Catalog {

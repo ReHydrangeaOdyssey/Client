@@ -76,6 +76,9 @@ impl Catalog {
         let party = crate::quest::party::Snapshot::deserialize(&snapshot["party_snapshot"])
             .map_err(|error| error.to_string())?;
         if let Err(diagnostic) = candidate.validate_party_skill_logic(&party) {
+            if diagnostic.starts_with("blocked_spec:") {
+                return Ok(json!({"blocked":super::blocked_skill_readiness(&diagnostic)}));
+            }
             return Ok(
                 json!({"blocked":{"ok":false,"kind":"invalid_published_data",
                 "code":"QUEST_PUBLISHED_DATA_INVALID","diagnostic":diagnostic,

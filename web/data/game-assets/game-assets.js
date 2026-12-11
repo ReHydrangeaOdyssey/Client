@@ -103,7 +103,12 @@ export class GameAssets {
   }
   offlineItemLabel(id) { return this.#core.offline_item_label(id); }
   questRewardCapacity(id, partyText) {
-    return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
+    const result = JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
+    if (!result.ok && result.error?.startsWith("blocked_spec:")) {
+      return {...result, kind:"blocked_spec", code:"QUEST_SKILL_BLOCKED_SPEC",
+        diagnostic:result.error, error:"編成に実行条件が未確定のSkillが含まれています。"};
+    }
+    return result;
   }
   verifyQuestCheckpoint(checkpoint, options) {
     return this.#questSession.verifyQuestCheckpoint(checkpoint, options);
