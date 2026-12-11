@@ -5,6 +5,7 @@ import {createHash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {createContext, runInContext} from "node:vm";
 import "./wasm-core.mjs";
+import {assetPolicy} from "../web/shared/io.js";
 import {checkDistributionRevision, readDistributionManifest} from "../web/data/distribution/distribution-metadata.js";
 import {checkPublishedClientBuild, readFixedClientBuild} from "../web/data/client-build/client-build-manifests.js";
 import {projectBuildMetadata} from "../web/data/distribution/distribution-manifest-projection.js";
@@ -1068,7 +1069,7 @@ test("first Build installation reconciles a lost adoption reply against the stor
     const synced = [];
     const ok = value => ({ok:true,value});
     const context = createContext({
-      init() {}, wasm:{}, setRustCore() {}, ASSET_STORAGE_WRITE_LOCKS:[],
+      init() {}, wasm:{}, setRustCore() {}, ASSET_STORAGE_WRITE_LOCKS:[], assetPolicy,
       withLocks:(_locks, work) => work(),
       reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
       navigator:{serviceWorker:{getRegistration:async () => ({scope:"https://client.test/"})}},

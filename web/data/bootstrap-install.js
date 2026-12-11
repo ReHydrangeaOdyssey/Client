@@ -1,6 +1,6 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
-import {boundary, fail, ok} from "../shared/io.js";
+import {assetPolicy, boundary, fail, ok} from "../shared/io.js";
 import {readFixedClientBuild} from "./client-build/client-build-manifests.js";
 import {stageClientBuild} from "./client-build/client-build-candidate.js";
 import {clearInitialDictionaryCache} from "./dictionary/dictionary-release.js";
@@ -85,10 +85,7 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
         const request = await requestBuildWorker("client-build-adopt-fixed", {candidate});
         if (!request?.ok) {
           const {active} = await reorsgClientBuildState();
-          if (active?.id !== id || active.manifestHash !== hash || active.cacheName !== candidate.cacheName ||
-              active.gameAssetsHash !== candidate.gameAssetsHash || active.active_revision !== candidate.active_revision ||
-              active.dictionary?.generation_id !== record.generation_id ||
-              active.dictionary?.manifest_sha256 !== record.manifest_sha256)
+          if (assetPolicy("adoptedInitialBuildMatches", active, candidate).value !== true)
             return {...fail("初回取得した配布データを確定できませんでした。"),
               path:request?.path, logContext:request?.logContext,
               diagnostic:request?.logContext?.diagnostic ?? request?.reason ?? "worker_no_response"};

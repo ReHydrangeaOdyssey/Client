@@ -6,6 +6,23 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
+pub(super) fn adopted_initial_build_matches(active: &Value, candidate: &Value) -> bool {
+    active.is_object()
+        && candidate.get("id").and_then(positive_safe_u64).is_some()
+        && [
+            "id",
+            "manifestHash",
+            "cacheName",
+            "gameAssetsHash",
+            "active_revision",
+        ]
+        .iter()
+        .all(|key| active.get(*key) == candidate.get(*key))
+        && ["generation_id", "manifest_sha256"]
+            .iter()
+            .all(|key| active["dictionary"].get(*key) == candidate["dictionary"].get(*key))
+}
+
 const DICTIONARY_PATHS: [&str; 10] = [
     "css/assets_dict.json",
     "exportjson/assets_dict.json",
