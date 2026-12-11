@@ -2,7 +2,7 @@ import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.
 import {rustCore} from "../../shared/rust-core.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
 import {decodeScene} from "../../scene/scene-schema.js";
-import {confirmCriticalSceneFiles} from "../../scene/scene-resources.js";
+import {prepareCriticalSceneCheck} from "../../scene/scene-resources.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
 
@@ -26,10 +26,12 @@ async function checkScene(bytes, name, candidate, previous) {
   if (previous) {
     const scene = decodeScene(rustCore(), bytes, name, {fatal:true});
     if (!scene.ok) return scene;
+    if (!scene.value.critical.length) return ok(null);
+    const confirm = prepareCriticalSceneCheck(scene.value);
     for (const reference of scene.value.critical) {
-      const isolated = {...scene.value, critical:[reference]};
-      if (!(await confirmCriticalSceneFiles(isolated, previous)).ok) continue;
-      const result = await confirmCriticalSceneFiles(isolated, candidate);
+      const references = [reference];
+      if (!(await confirm(references, previous)).ok) continue;
+      const result = await confirm(references, candidate);
       if (!result.ok) return incompatible(result.path, "dictionary_critical_asset_lost");
     }
   }

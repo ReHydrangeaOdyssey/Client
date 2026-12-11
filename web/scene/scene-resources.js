@@ -11,8 +11,7 @@ export function imageSource(model, state) {
   return source;
 }
 
-export async function confirmCriticalSceneFiles(scene, assets, signal) {
-  signal?.throwIfAborted();
+export function prepareCriticalSceneCheck(scene) {
   const core = new (rustCore().SceneViewCore)();
   let snapshot;
   try {
@@ -20,9 +19,20 @@ export async function confirmCriticalSceneFiles(scene, assets, signal) {
   } finally {
     core.free();
   }
-  if (!snapshot.ok) return {...snapshot, code:"SCENE_DATA_INVALID"};
+  if (!snapshot.ok) {
+    return async () => ({...snapshot, code:"SCENE_DATA_INVALID"});
+  }
   const models = new Map(snapshot.value.models);
-  for (const ref of scene.critical) {
+  return (references, assets, signal) => confirmCriticalReferences(scene, models, references, assets, signal);
+}
+
+export async function confirmCriticalSceneFiles(scene, assets, signal) {
+  signal?.throwIfAborted();
+  return prepareCriticalSceneCheck(scene)(scene.critical, assets, signal);
+}
+
+async function confirmCriticalReferences(scene, models, references, assets, signal) {
+  for (const ref of references) {
     signal?.throwIfAborted();
     let sources;
     const model = models.get(ref);
