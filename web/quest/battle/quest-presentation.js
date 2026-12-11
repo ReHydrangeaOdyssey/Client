@@ -164,20 +164,19 @@ export class QuestPresentation {
     if (!planned.ok) return planned;
     return this.#applyDisplayedNormalHit(planned.value, () => gameAssets.applyQuestNormalHit(wave, index));
   }
-  applyPreparedNormalHits(plan, applyHit, timingFor) {
-    const displays = [];
-    for (const [index, target] of plan.targets.entries()) {
-      const request = JSON.parse(this.#core.call("damageRequest", JSON.stringify([target.target_instance])));
-      if (!request.ok) return request;
-      const display = this.#normalHitDisplay(target, request.value, timingFor(target, index));
-      if (!display.ok) return display;
-      displays.push(display.value);
-    }
+  applyPreparedNormalHits(plan, applyHit, timing) {
+    const display = JSON.parse(this.#core.call("prepareNormalHitDisplays", JSON.stringify([plan.targets, timing])));
+    if (!display.ok) return display;
     const records = [];
-    for (const [index, display] of displays.entries()) {
-      const hit = this.#applyDisplayedNormalHit(display, () => applyHit(index));
+    for (const [index, request] of display.value.entries()) {
+      const hit = applyHit(index);
       if (!hit.ok) return hit;
-      records.push({request:display.request, hit:hit.value});
+      if (!hit.value.missed || hit.value.evaded) {
+        const scheduled = JSON.parse(this.#core.call("schedulePreparedNormalHit",
+          JSON.stringify([plan.targets[index], request, timing, hit.value])));
+        if (!scheduled.ok) return scheduled;
+      }
+      records.push({request, hit:hit.value});
     }
     return ok(records);
   }

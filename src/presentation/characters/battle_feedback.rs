@@ -3,6 +3,18 @@ use crate::presentation::{Outcome, character_motion::Motion, geometry, revival::
 use crate::serialization::value::{number, safe_integer};
 use serde_json::{Value, json};
 
+fn normal_target_timing(target: &Value, timing: &Value) -> Value {
+    let mut timing = timing.as_object().cloned().unwrap_or_default();
+    for (key, field) in [("gx", "gx"), ("gy", "gy"), ("sideFlag", "side_flag")] {
+        if let Some(value) = target.get(field) {
+            timing.insert(key.into(), value.clone());
+        } else {
+            timing.remove(key);
+        }
+    }
+    Value::Object(timing)
+}
+
 impl Characters {
     pub fn schedule_damage(&mut self, id: &Value, request: &Value, timing: &Value) -> Outcome {
         self.enqueue_damage(id, request, timing, None)
@@ -50,6 +62,33 @@ impl Characters {
         timing.insert("options".into(), json!(0));
         geometry::damage_timing(&Value::Object(timing))?;
         Ok(Value::Null)
+    }
+
+    pub fn prepare_normal_hit_displays(&mut self, targets: &Value, timing: &Value) -> Outcome {
+        let targets = targets.as_array().ok_or("normal hit targets required")?;
+        let mut requests = Vec::with_capacity(targets.len());
+        for target in targets {
+            let id = &target["target_instance"];
+            let request = self.damage_request(id)?;
+            self.validate_normal_hit_display(id, &request, &normal_target_timing(target, timing))?;
+            requests.push(request);
+        }
+        Ok(Value::Array(requests))
+    }
+
+    pub fn schedule_prepared_normal_hit(
+        &mut self,
+        target: &Value,
+        request: &Value,
+        timing: &Value,
+        hit: &Value,
+    ) -> Outcome {
+        self.schedule_normal_hit(
+            &target["target_instance"],
+            request,
+            &normal_target_timing(target, timing),
+            hit,
+        )
     }
 
     pub fn schedule_reaction_hit(

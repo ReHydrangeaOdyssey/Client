@@ -59,7 +59,7 @@ export function presentNormalAction(presentation, visuals, actor, plan, applyHit
       const timing = value(await prepareNormalEffect(() => prepareEffect(movement, plan), options.type));
       await nextFrame(signal);
       signal.throwIfAborted();
-      return value(presentation.applyPreparedNormalHits(plan, applyHit, () => timing));
+      return value(presentation.applyPreparedNormalHits(plan, applyHit, timing));
     },
     async afterAttackStart(hits) {
       for (const {hit} of hits) {
