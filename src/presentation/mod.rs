@@ -1,5 +1,6 @@
 pub mod animation;
 pub mod animation_assets;
+mod animation_geometry;
 pub mod animation_source;
 pub mod atlas;
 pub mod attack_effect;
