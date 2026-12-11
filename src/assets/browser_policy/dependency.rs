@@ -1,15 +1,18 @@
 use super::{asset_path_key, local_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Bound::{Included, Unbounded};
 
 fn dependency_search_folders(base: &str, paths: &BTreeSet<&str>) -> BTreeSet<String> {
     let directory = &base[..base.rfind('/').map_or(0, |i| i + 1)];
     let mut folders = BTreeSet::from([directory.to_owned()]);
     let children = |root: &str, folders: &mut BTreeSet<String>| {
-        for path in paths {
-            if let Some(rest) = path.strip_prefix(root)
-                && let Some(slash) = rest.find('/')
-            {
+        // A shared prefix occupies a contiguous range in the path index.
+        for path in paths.range::<str, _>((Included(root), Unbounded)) {
+            let Some(rest) = path.strip_prefix(root) else {
+                break;
+            };
+            if let Some(slash) = rest.find('/') {
                 folders.insert(format!("{root}{}", &rest[..slash + 1]));
             }
         }
