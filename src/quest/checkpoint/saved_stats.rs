@@ -119,11 +119,11 @@ fn validate_combatant(
             .ok_or("Unknown saved special Skill")?
             .battle_values()?;
         match effect.code {
-            SpecialCode::SelfBuffMaxHp => {
+            SpecialCode::MaxHp => {
                 state.special_values.max_hp_bonus =
                     values.main_value.ok_or("Missing max HP Skill value")? * power
             }
-            SpecialCode::SelfBuffNormalAttackDamage => {
+            SpecialCode::NormalAttackDamage => {
                 state.special_values.attack_bonus = values
                     .main_value
                     .ok_or("Missing normal attack Skill value")?

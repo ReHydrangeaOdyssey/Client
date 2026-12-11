@@ -334,7 +334,7 @@ impl RestoredWave {
                 cover.is_some(),
                 target
                     .battle
-                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill),
+                    .has_special(super::combatant_state::SpecialCode::StatusImmunity),
                 sources,
                 &mut random,
             )

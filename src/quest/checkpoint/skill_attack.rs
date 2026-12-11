@@ -353,7 +353,7 @@ impl RestoredWave {
             if probability.is_some_and(|rate| !random.probability(rate))
                 || target
                     .battle
-                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill)
+                    .has_special(super::combatant_state::SpecialCode::StatusImmunity)
                 || super::normal_status::resists(&mut target.battle.actor, status, sources, random)
                 || game_logic::status_abnormality::contains(&target.battle.actor, status)
             {

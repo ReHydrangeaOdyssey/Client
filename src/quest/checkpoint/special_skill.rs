@@ -14,7 +14,7 @@ impl RestoredCombatant {
     pub(super) fn hit_damage(&mut self, damage: f32) -> f32 {
         let old = self.special_skills.len();
         self.special_skills
-            .retain(|state| state.code != SpecialCode::SelfNullifyReceivedDamage);
+            .retain(|state| state.code != SpecialCode::DamageNullification);
         if old != self.special_skills.len() {
             0.0
         } else {
@@ -31,10 +31,10 @@ impl RestoredCombatant {
                 }
                 None => true,
             });
-        if !self.has_special(SpecialCode::SelfBuffNormalAttackDamage) {
+        if !self.has_special(SpecialCode::NormalAttackDamage) {
             self.special_values.attack_bonus = 0.0;
         }
-        if !self.has_special(SpecialCode::SelfBuffMaxHp) {
+        if !self.has_special(SpecialCode::MaxHp) {
             self.reset_max_hp();
         }
     }
@@ -55,7 +55,7 @@ impl RestoredCombatant {
         self.special_skills.retain(|state| {
             !matches!(
                 state.code,
-                SpecialCode::SelfBuffNormalAttackDamage | SpecialCode::SelfBuffMaxHp
+                SpecialCode::NormalAttackDamage | SpecialCode::MaxHp
             )
         });
         self.special_values.attack_bonus = 0.0;
@@ -98,10 +98,8 @@ impl RestoredWave {
                 return Err(Error::InvalidValue("Quest special Skill power"));
             }
             match code {
-                SpecialCode::SelfBuffNormalAttackDamage => {
-                    battle.special_values.attack_bonus = bonus
-                }
-                SpecialCode::SelfBuffMaxHp => {
+                SpecialCode::NormalAttackDamage => battle.special_values.attack_bonus = bonus,
+                SpecialCode::MaxHp => {
                     let hp = &mut battle.actor.hp;
                     // Maximum = H × (1 + b); add only the increase to current HP.
                     let maximum = battle.base_max_hp * (1.0 + bonus);
@@ -117,7 +115,7 @@ impl RestoredWave {
             battle.special_skills.push(SavedSpecialSkill {
                 source_skill_id: skill.id,
                 code,
-                remaining_turns: (code != SpecialCode::SelfNullifyReceivedDamage).then_some(20),
+                remaining_turns: (code != SpecialCode::DamageNullification).then_some(20),
             });
             return Ok(true);
         }

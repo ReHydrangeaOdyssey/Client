@@ -161,7 +161,7 @@ impl RestoredWave {
                 || resists(target, status, &mut self.controls.random)
                 || target
                     .battle
-                    .has_special(super::combatant_state::SpecialCode::SelfImmuneEnemyStatusSkill)
+                    .has_special(super::combatant_state::SpecialCode::StatusImmunity)
             {
                 continue;
             }

@@ -36,21 +36,24 @@ pub struct CombatantState {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
-#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub(super) enum SpecialCode {
-    SelfBuffNormalAttackDamage,
-    SelfBuffMaxHp,
-    SelfImmuneEnemyStatusSkill,
-    SelfNullifyReceivedDamage,
+    #[serde(rename = "SELF_BUFF_NORMAL_ATTACK_DAMAGE")]
+    NormalAttackDamage,
+    #[serde(rename = "SELF_BUFF_MAX_HP")]
+    MaxHp,
+    #[serde(rename = "SELF_IMMUNE_ENEMY_STATUS_SKILL")]
+    StatusImmunity,
+    #[serde(rename = "SELF_NULLIFY_RECEIVED_DAMAGE")]
+    DamageNullification,
 }
 
 impl SpecialCode {
     pub(super) fn from_main(effect: MainEffect) -> Option<Self> {
         Some(match effect {
-            MainEffect::NormalAttackDamage => Self::SelfBuffNormalAttackDamage,
-            MainEffect::MaxHp => Self::SelfBuffMaxHp,
-            MainEffect::StatusImmunity => Self::SelfImmuneEnemyStatusSkill,
-            MainEffect::DamageNullification => Self::SelfNullifyReceivedDamage,
+            MainEffect::NormalAttackDamage => Self::NormalAttackDamage,
+            MainEffect::MaxHp => Self::MaxHp,
+            MainEffect::StatusImmunity => Self::StatusImmunity,
+            MainEffect::DamageNullification => Self::DamageNullification,
             _ => return None,
         })
     }
@@ -440,7 +443,7 @@ impl CombatantState {
         let mut codes = BTreeSet::new();
         for effect in &self.skill_special_effects {
             let duration_valid = match effect.code {
-                SpecialCode::SelfNullifyReceivedDamage => effect.remaining_turns.is_none(),
+                SpecialCode::DamageNullification => effect.remaining_turns.is_none(),
                 _ => effect
                     .remaining_turns
                     .is_some_and(|turns| (1..=20).contains(&turns)),
