@@ -11,12 +11,12 @@ function renderWait(label, actor) {
   label.textContent = `行動待ち ${remaining} / ${maximum} 秒`;
 }
 
-function allyControls(document, id, submit) {
+function allyControls(document, id, submit, hasSkill) {
   const row = document.createElement("li");
   const attack = document.createElement("button");
   const portrait = document.createElement("canvas");
   const attackLabel = document.createElement("span");
-  const skill = document.createElement("button");
+  const skill = hasSkill ? document.createElement("button") : null;
   const hp = document.createElement("progress");
   const gauge = document.createElement("progress");
   const wait = document.createElement("span");
@@ -29,37 +29,41 @@ function allyControls(document, id, submit) {
   const cancel = () => {
     for (const pointer of gestures.keys()) finish(pointer);
   };
-  attack.type = skill.type = "button";
+  attack.type = "button";
   attack.className = "quest-ally-attack";
   portrait.className = "quest-ally-portrait";
   portrait.hidden = true;
   portrait.setAttribute("aria-hidden", "true");
   attack.append(portrait, attackLabel);
-  skill.textContent = "Skill";
-  skill.className = "quest-skill-drag";
-  skill.setAttribute("aria-label", "Skill を左へドラッグして予約");
   hp.setAttribute("aria-label", "HP");
   gauge.setAttribute("aria-label", "Skill ゲージ");
   attack.onclick = () => { if (!attack.disabled) submit("normal", id); };
-  skill.onpointerdown = event => {
-    if (skill.disabled || event.button !== 0 || gestures.has(event.pointerId)) return;
-    skill.setPointerCapture(event.pointerId);
-    gestures.set(event.pointerId, skill.getBoundingClientRect().left - skillDragMargin);
-  };
-  const confirmDrag = event => {
-    const boundary = gestures.get(event.pointerId);
-    if (boundary === undefined || (event.clientX > boundary &&
-        !(event.getCoalescedEvents?.() ?? []).some(sample => sample.clientX <= boundary))) return;
-    finish(event.pointerId);
-    if (!skill.disabled) submit("skill", id);
-  };
-  skill.onpointermove = confirmDrag;
-  skill.onpointerup = event => {
-    confirmDrag(event);
-    finish(event.pointerId);
-  };
-  skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
-  row.append(skill, attack, gauge, hp, wait);
+  if (skill) {
+    skill.type = "button";
+    skill.textContent = "Skill";
+    skill.className = "quest-skill-drag";
+    skill.setAttribute("aria-label", "Skill を左へドラッグして予約");
+    skill.onpointerdown = event => {
+      if (skill.disabled || event.button !== 0 || gestures.has(event.pointerId)) return;
+      skill.setPointerCapture(event.pointerId);
+      gestures.set(event.pointerId, skill.getBoundingClientRect().left - skillDragMargin);
+    };
+    const confirmDrag = event => {
+      const boundary = gestures.get(event.pointerId);
+      if (boundary === undefined || (event.clientX > boundary &&
+          !(event.getCoalescedEvents?.() ?? []).some(sample => sample.clientX <= boundary))) return;
+      finish(event.pointerId);
+      if (!skill.disabled) submit("skill", id);
+    };
+    skill.onpointermove = confirmDrag;
+    skill.onpointerup = event => {
+      confirmDrag(event);
+      finish(event.pointerId);
+    };
+    skill.onpointercancel = skill.onlostpointercapture = event => finish(event.pointerId);
+    row.append(skill);
+  }
+  row.append(attack, gauge, hp, wait);
   return {row, attack, attackLabel, portrait, skill, hp, gauge, wait, cancel};
 }
 
@@ -205,21 +209,22 @@ export class QuestBattleHud {
     for (const ally of allies) {
       let controls = this.#allies.get(ally.instance_id);
       if (!controls) {
-        controls = allyControls(this.party.ownerDocument, ally.instance_id, this.submit);
+        controls = allyControls(this.party.ownerDocument, ally.instance_id, this.submit, ally.skill_gauge_max > 0);
         this.#allies.set(ally.instance_id, controls);
         this.party.append(controls.row);
       }
       if (controls.portrait.hidden) this.#drawPortrait(controls.portrait, this.preparedPortrait());
       controls.attackLabel.textContent = `Character #${ally.id}`;
       controls.attack.disabled = !acceptsInput || !ally.normal_ready;
-      controls.skill.hidden = !ally.skill_ready;
-      controls.skill.disabled = !acceptsInput || !ally.skill_ready;
-      if (controls.skill.disabled) controls.cancel();
+      if (controls.skill) {
+        controls.skill.hidden = !ally.skill_ready;
+        controls.skill.disabled = !acceptsInput || !ally.skill_ready;
+        if (controls.skill.disabled) controls.cancel();
+      }
       controls.hp.max = ally.max_hp || 1;
       controls.hp.value = this.#deferredHp.get(ally.instance_id) ?? ally.hp;
-      controls.gauge.hidden = ally.skill_gauge_max === 0;
       controls.gauge.max = ally.skill_gauge_max || 1;
-      controls.gauge.value = ally.skill_gauge;
+      controls.gauge.value = ally.skill_gauge_max > 0 ? ally.skill_gauge : 0;
       renderWait(controls.wait, ally);
     }
   }

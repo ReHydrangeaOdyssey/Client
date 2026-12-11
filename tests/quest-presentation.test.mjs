@@ -496,7 +496,9 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
     quest_run_id,wave_index,wave_count:2,speed_multiplier:1,accepts_input:true,
     panels:[{type:5,actor:{id:7,ally:false}}, ...[0,1,6,0].map(type => ({type,actor:null}))],
     skill_queue:[{instance_id:1,skill_id:2,uf:false},{instance_id:5,skill_id:3,uf:true}],
-    allies:[{...first,instance_id:wave_index === 2 ? 5 : 1,normal_ready:true,skill_ready:true}],enemies,
+    allies:[{...first,instance_id:wave_index === 2 ? 5 : 1,normal_ready:true,
+      skill_ready:wave_index === 1,skill_gauge:wave_index === 1 ? 100 : 0,
+      skill_gauge_max:wave_index === 1 ? 100 : 0}],enemies,
   }), inputAvailable);
   render(1,[first,second]);
   const [skill,attack] = controls.get("#quest-battle-allies").children[0].children;
@@ -559,6 +561,12 @@ test("Quest HUD draws prepared ally portraits and tracks one enemy row per insta
   assert.equal(row.children[1].value,first.hp);
   assert.equal(controls.get("#quest-battle-revival").hidden,true);
   render(2,[{...second,instance_id:4}]);
+  const skillless = controls.get("#quest-battle-allies").children[0].children;
+  assert.ok(skillless.every(control => !control.onpointerdown));
+  assert.equal(skillless[1].value,0);
+  assert.equal(skillless[1].max,1);
+  skillless[0].onclick();
+  assert.equal(inputs.at(-1),"normal");
   assert.equal(list.children.length,1);
   assert.notEqual(list.children[0],row);
   assert.equal(portraitReads,2);
