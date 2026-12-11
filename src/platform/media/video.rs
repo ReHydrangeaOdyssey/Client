@@ -10,6 +10,34 @@ pub fn video_playback(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+#[derive(Default)]
+pub struct VideoFrameQueueCore(crate::video::playback::FrameQueue);
+
+#[wasm_bindgen]
+impl VideoFrameQueueCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn enqueue(&mut self, timestamp: &str) -> Result<usize, JsValue> {
+        let value = serde_json::from_str(timestamp)
+            .map_err(|_| js_sys::Error::new("Invalid video timing"))?;
+        self.0
+            .enqueue(&value)
+            .map_err(|error| js_sys::Error::new(error).into())
+    }
+
+    pub fn pop_ready(&mut self, clock: &str) -> Result<bool, JsValue> {
+        let clock =
+            serde_json::from_str(clock).map_err(|_| js_sys::Error::new("Invalid video timing"))?;
+        self.0
+            .pop_ready(&clock)
+            .map_err(|error| js_sys::Error::new(error).into())
+    }
+}
+
+#[wasm_bindgen]
 pub fn vp9_frames(data: &[u8], index: f64, rate: f64) -> String {
     crate::serialization::value::response(crate::video::codec::vp9_frames(data, index, rate))
 }

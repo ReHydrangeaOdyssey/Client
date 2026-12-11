@@ -1,11 +1,51 @@
 use serde_json::{Value, json};
 
+const MAX_DISPLAY_FRAMES: usize = 8;
+
+fn number(value: &Value) -> Result<f64, &'static str> {
+    value
+        .as_f64()
+        .filter(|n| n.is_finite())
+        .ok_or("Invalid video timing")
+}
+
+fn elapsed_microseconds(now: &Value, origin: &Value) -> Result<f64, &'static str> {
+    // Elapsed media microseconds = (clock seconds - origin seconds) * 1,000,000.
+    Ok((number(now)? - number(origin)?) * 1_000_000.0)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Default)]
+pub(crate) struct FrameQueue(Vec<f64>);
+
+#[cfg(target_arch = "wasm32")]
+impl FrameQueue {
+    pub(crate) fn enqueue(&mut self, timestamp: &Value) -> Result<usize, &'static str> {
+        if self.0.len() >= MAX_DISPLAY_FRAMES {
+            return Err("USM display queue overflow");
+        }
+        let timestamp = number(timestamp)?;
+        let index = self.0.partition_point(|queued| *queued <= timestamp);
+        self.0.insert(index, timestamp);
+        Ok(index)
+    }
+
+    pub(crate) fn pop_ready(&mut self, clock: &Value) -> Result<bool, &'static str> {
+        let elapsed = elapsed_microseconds(&clock[0], &clock[1])?;
+        if self
+            .0
+            .first()
+            .is_some_and(|timestamp| *timestamp <= elapsed)
+        {
+            self.0.remove(0);
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+}
+
 pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
-    let number = |v: &Value| {
-        v.as_f64()
-            .filter(|n| n.is_finite())
-            .ok_or("Invalid video timing")
-    };
     match method {
         "rate" => {
             let numerator = number(&a[0]["framerate_n"])?;
@@ -26,8 +66,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             Ok(json!((index * 1_000_000.0 / rate).round()))
         }
         "ready" => {
-            // Elapsed media microseconds = (clock seconds - origin seconds) * 1,000,000.
-            let elapsed = (number(&a[0])? - number(&a[1])?) * 1_000_000.0;
+            let elapsed = elapsed_microseconds(&a[0], &a[1])?;
             Ok(json!(number(&a[2])? <= elapsed))
         }
         "audioCodec" => match a[0].as_u64() {
@@ -65,7 +104,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "enqueue" => {
             let frames = a[0].as_array().ok_or("Invalid video queue")?;
-            if frames.len() >= 8 {
+            if frames.len() >= MAX_DISPLAY_FRAMES {
                 return Err("USM display queue overflow");
             }
             let timestamp = number(&a[1])?;

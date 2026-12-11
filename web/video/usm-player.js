@@ -1,10 +1,12 @@
 import {playbackPolicy} from "./playback-policy.js";
 import {digest} from "../shared/io.js";
 import {reportError} from "../shared/error-log.js";
+import {rustCore} from "../shared/rust-core.js";
 
 const PREPARATION_TIMEOUT_MS = 120000;
 
 export class UsmPlayer {
+  #frameQueue = null;
   constructor(audio,{onFrame,onError=()=>{},onStatus=()=>{}}) {this.audio=audio;this.onFrame=onFrame;this.onError=onError;this.onStatus=onStatus;this.epoch=0;this.frames=[];}
   async prepare(blob,{keyHex,trustedKeys}={}) {
     this.stop();
@@ -67,7 +69,8 @@ export class UsmPlayer {
   }
   #enqueueFrame(frame) {
     try {
-      const index = playbackPolicy("enqueue", this.frames.map(queued => queued.timestamp), frame.timestamp);
+      this.#frameQueue ??= new (rustCore().VideoFrameQueueCore)();
+      const index = this.#frameQueue.enqueue(JSON.stringify(frame.timestamp) ?? "null");
       this.frames.splice(index, 0, frame);
     } catch (error) {
       frame.close();
@@ -92,7 +95,8 @@ export class UsmPlayer {
     const tick = () => {
       if (epoch !== this.epoch) return;
       const now = clock();
-      while (this.frames.length && playbackPolicy("ready", now, origin, this.frames[0].timestamp)) {
+      const time = this.frames.length ? JSON.stringify([now, origin]) : null;
+      while (this.frames.length && this.#frameQueue.pop_ready(time)) {
         const frame = this.frames.shift();
         try {
           this.onFrame(frame);
@@ -125,6 +129,8 @@ export class UsmPlayer {
     this.worker = null;
     for (const frame of this.frames) frame.close();
     this.frames = [];
+    this.#frameQueue?.free();
+    this.#frameQueue = null;
     this.ended = false;
     this.audioPlayback?.stop();
     this.audioPlayback = null;
