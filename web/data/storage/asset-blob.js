@@ -33,6 +33,22 @@ export async function writeAssetBlob(directory, name, file, signal, expectedHash
   return {handle, hash: await writeAssetHandle(handle, file, signal, expectedHash)};
 }
 
+export async function writeAssetBuffer(directory, name, buffer, signal, expectedHash) {
+  const source = ArrayBuffer.isView(buffer)
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer);
+  // Snapshot before opening the file so callers cannot change later chunks during a write.
+  const snapshot = source.slice();
+  const handle = await directory.getFileHandle(name, {create:true});
+  const hash = await writeAssetStream(handle, async use => {
+    for (let offset = 0; offset < snapshot.length; offset += CHUNK_BYTES) {
+      signal?.throwIfAborted();
+      await use(snapshot.subarray(offset, offset + CHUNK_BYTES));
+    }
+  }, signal, expectedHash);
+  return {handle, hash};
+}
+
 export function writeAssetHandle(handle, file, signal, expectedHash) {
   return writeAssetStream(handle, use => readChunks(file, signal, use), signal, expectedHash);
 }

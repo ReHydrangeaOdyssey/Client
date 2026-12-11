@@ -1,5 +1,5 @@
 import {assetPolicy, digest, ok, opfsDirectory, readBoundedBody} from "../../shared/io.js";
-import {writeAssetBlob} from "../storage/asset-blob.js";
+import {writeAssetBlob, writeAssetBuffer} from "../storage/asset-blob.js";
 import {corruptData, missingData} from "./distribution-errors.js";
 import {staticManifestPath} from "./distribution-cache-names.js";
 
@@ -77,7 +77,9 @@ export async function storeStaticFile(parts, bytes, entry, kind, signal) {
   signal?.throwIfAborted();
   const parent = await opfsDirectory(parts.slice(0, -1), true);
   signal?.throwIfAborted();
-  const {handle} = await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), signal, entry.sha256);
+  const {handle} = bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)
+    ? await writeAssetBuffer(parent, parts.at(-1), bytes, signal, entry.sha256)
+    : await writeAssetBlob(parent, parts.at(-1), new Blob([bytes]), signal, entry.sha256);
   return verifiedBytes(await handle.getFile(), entry, kind);
 }
 
