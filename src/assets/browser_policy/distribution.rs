@@ -77,6 +77,39 @@ pub(super) fn fixed_build_placement(value: &Value) -> Result<Value, &'static str
     placement(value, true)
 }
 
+pub(super) fn static_inventory(text: &str, version: &Value) -> Result<Value, &'static str> {
+    let mut document: Value = serde_json::from_str(text).map_err(|_| "invalid_json")?;
+    let fixed = document["schema_version"] == 3;
+    let identity = if fixed {
+        super::release_manifests::static_manifest(text)?
+    } else {
+        static_manifest_v2(text, &Value::Null)?
+    };
+    let mut entries = document["files"].take();
+    for entry in entries.as_array_mut().ok_or("invalid_manifest")? {
+        let path = entry["path"]
+            .as_str()
+            .and_then(|path| path.strip_prefix("./"))
+            .ok_or("invalid_static_manifest_path")?;
+        entry["path"] = Value::from(path);
+    }
+    let mut manifest = json!({"version":version, "files":entries});
+    let mut plan = placement(&manifest, fixed).map_err(|_| "invalid_static_inventory_placement")?;
+    let planned = plan["files"]
+        .as_array_mut()
+        .ok_or("invalid_static_inventory_placement")?;
+    let entries = manifest["files"].as_array_mut().ok_or("invalid_manifest")?;
+    for (entry, placement) in entries.iter_mut().zip(planned) {
+        entry["parts"] = placement["parts"].take();
+        entry["content_type"] = placement["content_type"].take();
+    }
+    Ok(json!({
+        "files": manifest["files"].take(),
+        "buildId": identity["client_build_id"],
+        "clientVersion": identity["client_version"],
+    }))
+}
+
 fn placement(value: &Value, fixed_build: bool) -> Result<Value, &'static str> {
     if !hash(&value["version"]) {
         return Err("invalid_manifest");

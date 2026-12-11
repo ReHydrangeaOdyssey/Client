@@ -51,18 +51,16 @@ export async function staticInventory(cache, version, baseUrl) {
   const bytes = read.value;
   if (await digest(bytes) !== version) throw new Error("起動用配布目録の照合に失敗しました。");
   const text = new TextDecoder("utf-8", {fatal:true}).decode(bytes);
-  const document = JSON.parse(text);
-  const identity = assetPolicy(document?.schema_version === 3 ? "staticManifestV3" : "staticManifestV2", text);
-  if (!identity.ok) throw new Error(identity.error);
-  const manifest = manifestPlacementInput(version, document.files);
-  const plan = assetPolicy(document.schema_version === 3 ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
-  if (!plan.ok || plan.value.invalid_path) throw new Error("安全に配置できない起動ファイルがあります。");
-  const files = new Map();
-  manifest.files.forEach((entry, index) => {
-    files.set(entry.path, {...entry, ...plan.value.files[index]});
-  });
-  return {files, bytes, buildId:identity.value.client_build_id,
-    clientVersion:document.schema_version === 3 ? identity.value.client_version : null};
+  const inventory = assetPolicy("staticDistributionInventory", text, version);
+  if (!inventory.ok) {
+    // Preserve the browser's SyntaxError for malformed JSON and the manifest diagnostic for schema errors.
+    if (inventory.error === "invalid_json") JSON.parse(text);
+    if (inventory.error === "invalid_static_inventory_placement")
+      throw new Error("安全に配置できない起動ファイルがあります。");
+    throw new Error(inventory.error);
+  }
+  const {files, buildId, clientVersion} = inventory.value;
+  return {files:new Map(files.map(entry => [entry.path, entry])), bytes, buildId, clientVersion};
 }
 
 export async function cacheFile(cache, entry, baseUrl) {

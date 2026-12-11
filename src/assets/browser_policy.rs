@@ -54,6 +54,9 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             catalog_staging::stage_failures(&a[0], &a[1], a[2] == true, a[3] == true)
         }
         "distributionDownloadPlan" => distribution::download_plan(&a[0], a[1] == true),
+        "staticDistributionInventory" => {
+            distribution::static_inventory(a[0].as_str().ok_or("invalid_json")?, &a[1])
+        }
         "optionalDistributionScene" => Ok(Value::Bool(
             a[0].as_str().is_some_and(distribution::is_optional_scene),
         )),
