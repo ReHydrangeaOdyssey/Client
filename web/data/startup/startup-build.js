@@ -7,7 +7,7 @@ import {validateStaticSources} from "../distribution/static-source-validation.js
 
 let validateDistributionSources;
 
-export async function prepareStartupBuild(initializeLocalSettings) {
+export async function prepareStartupBuild(initializeLocalSettings, signal) {
   if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
     return {...fail("Missing secure context, local file storage or Service Worker support"),
       startupCode: "BROWSER_UNSUPPORTED",
@@ -17,6 +17,7 @@ export async function prepareStartupBuild(initializeLocalSettings) {
     await module.default();
     return module;
   });
+  signal?.throwIfAborted();
   if (!wasmAttempt.ok) return {...wasmAttempt,
     exception:wasmAttempt.exception, logContext:{stage:"initialize_wasm", path:"pkg/reorsg_client.js"},
     startupCode: "WASM_INITIALIZE_FAILED",
@@ -24,6 +25,7 @@ export async function prepareStartupBuild(initializeLocalSettings) {
   const wasm = wasmAttempt.value;
   const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
   const startupBuild = await resolveStartupBuild(pageId);
+  signal?.throwIfAborted();
   if (!startupBuild.ok) return startupBuild;
   if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
   const versioned = startupBuild.value.active;
@@ -33,7 +35,9 @@ export async function prepareStartupBuild(initializeLocalSettings) {
   setRustCore(wasm);
   initializeLocalSettings();
   await recoverBuildDictionary();
+  signal?.throwIfAborted();
   const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
+  signal?.throwIfAborted();
   if (!dictionaryPointer.ok) return {...dictionaryPointer,
     exception:dictionaryPointer.exception,
     startupCode:dictionaryPointer.code ?? "DICTIONARY_POINTER_SYNC_FAILED",

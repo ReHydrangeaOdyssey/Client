@@ -1,40 +1,20 @@
 import {gameDataError, showMasterDiagnostics} from "../game-assets/game-data-diagnostics.js";
 
-export function watchStartupPreparation(deadline, pending) {
-  let expired = false;
-  const check = () => {
-    if (!expired && performance.now() >= deadline) {
-      expired = true;
-      pending();
-    }
-  };
-  const timer = setTimeout(check, Math.max(0, Math.ceil(deadline - performance.now())));
-  const stop = () => {
-    clearTimeout(timer);
-    document.removeEventListener("visibilitychange", check);
-  };
-  document.addEventListener("visibilitychange", check);
-  return {finish() { check(); stop(); }, stop};
-}
-
 export function createStartupProgress({message, progress, count, byteCount}) {
   let phase = "";
-  let suspended = false;
   return {
     get phase() { return phase; },
     reset() {
       byteCount.hidden = true;
       phase = "端末準備";
-      suspended = false;
     },
-    suspend() { suspended = true; this.finish(); },
     finish() {
       if (progress) progress.hidden = true;
       if (count) count.hidden = true;
       byteCount.hidden = true;
     },
     update(signal, task, completed, total, bytes) {
-      if (signal.aborted || suspended) return;
+      if (signal.aborted) return;
       const sameTask = phase === task;
       phase = task;
       message.textContent = task;
@@ -74,6 +54,7 @@ export function showStartupDistributionStatus(outcome) {
 export function showStartupRecovery(outcome, {
   signal, startupPhase, retry, redownload, recoveryDescription, message, startupErrorContext,
 }) {
+  const cancelled = signal.aborted && outcome.startupCode !== "TITLE_PREPARE_TIMEOUT";
   document.querySelector("#loading").hidden=true;
   retry.textContent = outcome.initialTitlePending ? "タイトル表示を再試行"
     : outcome.setup ? "初回準備を再試行" : "起動を再試行";
@@ -82,7 +63,7 @@ export function showStartupRecovery(outcome, {
     : "タイトルを準備できませんでした。";
   message.textContent = outcome.setup && !outcome.error
     ? "初回の準備"
-    : signal.aborted
+    : cancelled
     ? "ダウンロードを中止しました。再試行すると保存済みのファイルを確認して再開します。"
     : gameDataError(outcome, outcome.startupCode ?? "STARTUP_FAILED",
       outcome.startupMessage ?? "ゲームを起動できませんでした。起動をもう一度お試しください。");
@@ -92,7 +73,7 @@ export function showStartupRecovery(outcome, {
   const diagnostic = outcome.diagnostic ?? outcome.reason ?? outcome.logContext?.diagnostic;
   const cause = typeof diagnostic === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(diagnostic)
     ? `\n原因コード：${diagnostic}` : "";
-  startupErrorContext.hidden = signal.aborted || (typeof path !== "string" && !oldData && !cause);
+  startupErrorContext.hidden = cancelled || (typeof path !== "string" && !oldData && !cause);
   if (!startupErrorContext.hidden) {
     const phase = outcome.logContext?.stage ?? startupPhase;
     startupErrorContext.querySelector("p").textContent =

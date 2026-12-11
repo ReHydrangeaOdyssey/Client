@@ -22,7 +22,7 @@ import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
 import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
 import {installSceneRetry} from "../web/scene/scene-retry.js";
 import {createGameDataPreparation} from "../web/data/game-assets/game-data-preparation.js";
-import {watchStartupPreparation} from "../web/data/startup/startup-recovery-ui.js";
+import {titlePreparation} from "../web/data/startup/title-preparation.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
 import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution/distribution.js";
@@ -3094,23 +3094,44 @@ test("Rust Scene models update sprite state while JS retains image handles", asy
   view.destroy();
 });
 
-test("startup preparation checks an elapsed deadline even before the timer callback", t => {
-  const saved = Object.getOwnPropertyDescriptor(globalThis,"document");
-  const listeners = new Map();
-  Object.defineProperty(globalThis,"document",{configurable:true,value:{
-    addEventListener:(name, handler) => listeners.set(name,handler),
-    removeEventListener:name => listeners.delete(name),
-  }});
-  t.after(() => saved ? Object.defineProperty(globalThis,"document",saved) : delete globalThis.document);
-  let pending = 0;
-  const completed = watchStartupPreparation(performance.now() + 500, () => pending++);
-  completed.finish();
-  assert.equal(pending,0);
-  const late = watchStartupPreparation(performance.now() - 1, () => pending++);
-  listeners.get("visibilitychange")();
-  late.finish();
-  assert.equal(pending,1);
-  assert.equal(listeners.size,0);
+test("a title commit fades from black and redraws keep the same animation", () => {
+  const events = [];
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}}, setNodes(){}, destroy(){}};
+  const titleFade = {animate(frames, options) {
+    events.push([frames, options]);
+    return {cancel() { events.push("cancel"); }};
+  }};
+  const view = new SceneView(renderer, {}, {titleFade, onCommit:name => events.push(name)});
+  view.refresh = () => renderer.setNodes([]);
+  view.dispose = () => {};
+  const state = name => ({scene:{scene:name}, models:new Map(), videos:new Map()});
+  assert.equal(view.commit(state("title")).ok, true);
+  view.refresh();
+  assert.deepEqual(events, [[[{opacity:1}, {opacity:0}], {duration:500, easing:"linear"}], "title"]);
+  assert.equal(view.commit(state("home")).ok, true);
+  assert.deepEqual(events.slice(2), ["cancel", "home"]);
+  view.destroy();
+});
+
+test("the initial title commits before its deadline and rejects late draws", t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  t.after(() => Object.defineProperty(globalThis, "performance", saved));
+  let now = 2500;
+  Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  for (const elapsed of [4999, 5000, 5001]) {
+    const controller = new AbortController();
+    const title = titlePreparation(controller, () => {});
+    title.start();
+    now += elapsed;
+    assert.equal(title.stage.beforeDrawDeadline(), elapsed < 5000);
+    if (elapsed < 5000) {
+      title.stage().value.publish();
+      now += 10000;
+      assert.equal(title.check(), undefined);
+    } else assert.equal(title.check().startupCode, "TITLE_PREPARE_TIMEOUT");
+    assert.equal(controller.signal.aborted, elapsed >= 5000);
+    title.stop();
+  }
 });
 
 test("startup recovery stays available when storage initialization is unavailable",async()=>{
@@ -3118,7 +3139,8 @@ test("startup recovery stays available when storage initialization is unavailabl
   const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
   const elements=new Map();let reloads=0;
   const element=id=>{
-    if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:"",handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}});
+    if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:"",handlers:{},
+      addEventListener(name,fn){this.handlers[name]=fn;},removeAttribute(name){delete this[name];}});
     return elements.get(id);
   };
   try {

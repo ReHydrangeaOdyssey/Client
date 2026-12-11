@@ -10,7 +10,7 @@ import {SceneRuntime} from "../scene-runtime.js";
 import {SceneView} from "../scene-view.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
-  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false, core,
+  onAudio, onView, createAssets = options => new SceneAssets(options), trial = false, core, signal,
 }) {
   const showError = (detail, text = "画面を表示できませんでした。", code = "SCENE_DISPLAY_FAILED", failure) => {
     const error = document.querySelector("#error");
@@ -56,6 +56,10 @@ export async function prepareSceneRuntime(wasm, distribution, {
       ? "このブラウザーではゲーム画面を描画できません。WebGL 2 に対応したブラウザーでお試しください。"
       : "ゲーム画面の描画を開始できませんでした。"};
   const renderer = rendering.value;
+  if (signal?.aborted) {
+    renderer.destroy();
+    signal.throwIfAborted();
+  }
   const audio = trial ? null : new AudioSystem((detail, code) =>
     showError(detail, audioErrorMessages[code] ?? "音声を再生できませんでした。", code ?? "AUDIO_PLAYBACK_FAILED"));
   onAudio(audio);
@@ -63,6 +67,7 @@ export async function prepareSceneRuntime(wasm, distribution, {
   const sceneAssets = createAssets({audioDecoder});
   const view = new SceneView(renderer, sceneAssets, {
     audio,
+    titleFade:trial ? null : document.querySelector("#title-fade"),
     setLoading: value => { document.querySelector("#loading").hidden = !value; },
     onError: showSceneError,
     isCurrent: ticket => ticket.version === distribution.version &&

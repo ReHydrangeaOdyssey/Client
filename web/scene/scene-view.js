@@ -8,8 +8,11 @@ import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAu
 import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
 export {confirmCriticalSceneFiles} from "./startup/critical-assets.js";
 
+export const TITLE_FADE_IN_DURATION_MS = 500;
+
 export class SceneView {
   #destroyed = false;
+  #titleFadeAnimation;
 
   constructor(renderer, assets, {
     setLoading = () => {},
@@ -18,6 +21,7 @@ export class SceneView {
     isCurrent = () => true,
     audio = null,
     onCommit = () => {},
+    titleFade = null,
     requireVisibleAssets = false,
   } = {}) {
     this.renderer = renderer;
@@ -32,6 +36,7 @@ export class SceneView {
     this.sequence = 0;
     this.audio = audio;
     this.onCommit = onCommit;
+    this.titleFade = titleFade;
     this.requireVisibleAssets = requireVisibleAssets;
     this.videos = new Set();
     this.dynamic = new Map();
@@ -203,6 +208,11 @@ export class SceneView {
     if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
     for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
     if (old) old.bgmRequest = null;
+    this.#titleFadeAnimation?.cancel();
+    // Black overlay alpha = 1 - clamp(elapsed / duration, 0, 1).
+    this.#titleFadeAnimation = state.scene.scene === "title"
+      ? this.titleFade?.animate?.([{opacity:1}, {opacity:0}], {duration:TITLE_FADE_IN_DURATION_MS, easing:"linear"})
+      : undefined;
     activateSceneAudio(this, state, pendingEffects);
     this.onCommit(state.scene.scene);
     if(old)this.dispose(old);
@@ -294,6 +304,7 @@ export class SceneView {
   destroy() {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#titleFadeAnimation?.cancel();
     this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
     if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);
     this.animationFrame = null;

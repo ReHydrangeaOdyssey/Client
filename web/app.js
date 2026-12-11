@@ -6,7 +6,8 @@ import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
-import {STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build/client-build-discovery.js";
+import {startStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
+import {titlePreparation} from "./data/startup/title-preparation.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
@@ -14,8 +15,7 @@ import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
 import {installGameplayEntry} from "./scene/gameplay-entry.js";
-import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
-  watchStartupPreparation} from "./data/startup/startup-recovery-ui.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
@@ -73,6 +73,7 @@ if (initialAcquisition) {
   history.replaceState(history.state, "", initialPreparationUrl);
 }
 let startupDownload = null;
+let drainingStartup = null;
 
 export function currentRuntime() { return activeRuntime; }
 
@@ -84,10 +85,9 @@ const questPartyMessages = {
   QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
 };
 
-async function initialize(networkOnly = false) {
-  if (starting) return;
+async function initialize(networkOnly = false, titleRetry = false) {
+  if (starting || drainingStartup) return;
   starting = true;
-  const updateDeadline = performance.now() + STARTUP_UPDATE_CHECK_TIMEOUT_MS;
   setErrorLogClientIdentity(null);
   document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
   retry.textContent = "タイトルを再試行";
@@ -106,24 +106,29 @@ async function initialize(networkOnly = false) {
   document.querySelector("#startup").hidden = false;
   if (startupLoadingImage) startupLoadingImage.hidden = false;
   recovery.hidden = true;
-  message.textContent = networkOnly ? "起動用データを確認しています…" : "ダウンロードチェック中";
-  const watchdog = networkOnly ? null : watchStartupPreparation(updateDeadline, () => {
-    if (!startupDownloadCancel.hidden) return;
-    startupProgressUI.suspend();
-    if (startupLoadingImage) startupLoadingImage.hidden = true;
-    recovery.hidden = false;
-    recoveryDescription.textContent = "保存済みデータの確認が終わるまでお待ちください。";
-    retry.disabled = true;
-    redownload.hidden = true;
-    message.textContent = "保存済みデータを確認中です。";
+  const normal = !initialAcquisition && !networkOnly && !titleRetry;
+  const request = normal && window.isSecureContext && navigator.serviceWorker
+    ? startStartupManifestRequest() : null;
+  let titlePreparing = false;
+  const title = titlePreparation(controller, () => {
+    titlePreparing = true;
+    startupTask(controller.signal, "タイトル準備中", 0, null);
   });
-  const result = await boundary(() => start(networkOnly, controller.signal, updateDeadline));
-  watchdog?.stop();
+  if (request) {
+    startupTask(controller.signal, "ダウンロードチェック中", 0, null);
+    void request.ready.then(({at}) => title.start(at));
+  } else if (normal || titleRetry || initialAcquisition && !networkOnly) title.start();
+  const reportProgress = (task, completed, total, bytes) => {
+    if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
+  };
+  const work = boundary(() => start(networkOnly, controller.signal, request, title, reportProgress))
+    .then(result => title.check() ?? (result.ok ? result.value : result));
+  const outcome = await Promise.race([work, title.timeout]);
+  title.stop();
   startupDownload = null;
   startupDownloadCancel.hidden = true;
   if (startupLoadingImage) startupLoadingImage.hidden = true;
   startupProgressUI.finish();
-  const outcome = result.ok ? result.value : result;
   showStartupDistributionStatus(outcome);
   if (!outcome.ok) {
     retry.disabled = false;
@@ -135,6 +140,21 @@ async function initialize(networkOnly = false) {
       retry, redownload, recoveryDescription, message, startupErrorContext,
     });
     recovery.hidden = false;
+    if (outcome.startupCode === "TITLE_PREPARE_TIMEOUT") {
+      drainingStartup = work;
+      retry.disabled = true;
+      const redownloadWasDisabled = redownload.disabled;
+      redownload.disabled = true;
+      const description = recoveryDescription.textContent;
+      recoveryDescription.textContent = description + " 前の起動処理が停止するまでお待ちください。";
+      void work.then(() => {
+        if (drainingStartup !== work) return;
+        drainingStartup = null;
+        retry.disabled = false;
+        redownload.disabled = redownloadWasDisabled;
+        recoveryDescription.textContent = description;
+      });
+    }
   }
   starting = false;
   if (outcome.ok) dictionaryMaintenance.applyPending();
@@ -155,23 +175,26 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
+  () => !starting && !drainingStartup && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
   release => dictionaryMaintenance.offerRelease(release));
 
-async function start(networkOnly, signal, updateDeadline) {
+async function start(networkOnly, signal, request, title, reportProgress) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
   const preparedBuild = await prepareStartupBuild(() => {
+    signal.throwIfAborted();
     if (navigator.locks && navigator.storage?.getDirectory)
       questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
-  });
+  }, signal);
+  signal.throwIfAborted();
   if (!preparedBuild.ok) return preparedBuild;
   const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
-  const updateCheck = setActiveClientBuild(versioned, updateDeadline);
+  setActiveClientBuild(versioned, request);
   const localRecovery = await prepareStartupLocalAssets();
+  signal.throwIfAborted();
   if (!localRecovery.ok) return localRecovery;
   recoveryAssets = localRecovery.value;
   const distribution = await prepareDistribution({networkOnly,
@@ -179,8 +202,9 @@ async function start(networkOnly, signal, updateDeadline) {
     activeBuild:versioned,
     clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
     validateCandidate: validateDistributionSources,
-    onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
+    onProgress: reportProgress,
   });
+  signal.throwIfAborted();
   if (!distribution.ok) return distribution;
   const {clientVersion} = distribution.value;
   recordActiveClientVersion(versioned.id, clientVersion, interrupted);
@@ -193,15 +217,14 @@ async function start(networkOnly, signal, updateDeadline) {
   };
   const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
   const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
+  signal.throwIfAborted();
   if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
     const prepared = await prepareStartupDictionaries({
       sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
       activeBuild:versioned, networkOnly, signal,
-      onCancelable: () => { startupDownloadCancel.hidden = false; },
-      onDownload: () => {
-        message.textContent = "素材辞書を取得して検証しています…";
-      },
-      onProgress: (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes),
+      onCancelable: () => { if (!signal.aborted) startupDownloadCancel.hidden = false; },
+      onDownload: () => reportProgress("素材辞書を取得して検証しています…", 0, null),
+      onProgress: reportProgress,
     });
     if (!prepared.ok) return prepared;
   }
@@ -213,25 +236,33 @@ async function start(networkOnly, signal, updateDeadline) {
   const gameAssets = new GameAssets(wasm, source, distribution.value.version,
     () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned);
   const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
-  const startupProgress = (task, completed, total, bytes) => startupTask(signal, task, completed, total, bytes);
   const preparedGameData = await prepareStartupGameData({
-    gameAssets, files: distribution.value.files, readScene: name => distribution.value.readScene(name),
+    gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
     wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion,
     signal, startupDownloadCancel,
-    onProgress:startupProgress,
+    onProgress:reportProgress,
   });
+  signal.throwIfAborted();
   if (!preparedGameData.ok) return preparedGameData;
   const initiallyPrepared = preparedGameData.value;
+  if (request) await request.ready;
+  signal.throwIfAborted();
+  title.start();
+  signal.throwIfAborted();
   const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
+    signal,
     onAudio: audio => { activeAudio = audio; },
     onView: view => { activeView = view; },
   });
+  signal.throwIfAborted();
   if (!sceneSetup.ok) return sceneSetup;
   const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
   initializedSceneRuntime = runtime;
   await settingsPanel.loadAudio(audio);
+  signal.throwIfAborted();
   if (!pendingDeletion) {
     const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets));
+    signal.throwIfAborted();
     if (!dictionaries.ok) return Object.assign(dictionaries, {
       path:dictionaries.exception?.assetPath,
       startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
@@ -381,17 +412,13 @@ async function start(networkOnly, signal, updateDeadline) {
     deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
     await deletionUI.open();pendingDispose=null;return ok(runtime);
   }
-  startupTask(signal, "タイトル画面を準備しています…", 0, null);
   const indexed = await runtime.setIndex(sceneIndex);
+  signal.throwIfAborted();
   if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
-  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0);
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0, undefined, title.stage);
   if (!entered.ok) return {...entered,
     startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",
     startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
-  if (updateCheck) {
-    if (performance.now() < updateDeadline) startupTask(signal, "ダウンロードチェック中", 0, null);
-    await updateCheck;
-  }
   signal.throwIfAborted();
   runtime.server = new ServerRuntime(wasm, config);
   activeRuntime = runtime;
@@ -409,7 +436,7 @@ async function start(networkOnly, signal, updateDeadline) {
 
 }
 
-retry.addEventListener("click", () => initialize(false));
+retry.addEventListener("click", () => initialize(false, true));
 startupDownloadCancel.addEventListener("click", () => {
   if (!startupDownload || startupDownloadCancel.disabled) return;
   startupDownloadCancel.disabled = true;
