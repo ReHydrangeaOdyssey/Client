@@ -296,7 +296,8 @@ function structureFingerprint(file, model, bytes, deps) {
   const modelLabel = model.raw.config_file_path == null
     ? "exportjson:" + file.split("/").at(-1) : "exportjson";
   const labels = [modelLabel, ...deps.structureAtlases.map((_, index) => "atlas:" + index)];
-  const framed = rustCore().structure_model_preimage("client.exportjson.v1", labels,
-    [new Uint8Array(bytes), ...deps.structureAtlases]);
+  const modelBytes = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const framed = rustCore().structure_model_digest_input("client.exportjson.v1", labels,
+    [modelBytes, ...deps.structureAtlases]);
   return digest(framed);
 }

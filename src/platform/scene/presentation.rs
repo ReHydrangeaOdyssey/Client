@@ -6,12 +6,62 @@ pub fn structure_model_preimage(
     labels: &js_sys::Array,
     bytes: &js_sys::Array,
 ) -> Result<Vec<u8>, JsValue> {
+    let inputs: Vec<_> = structure_inputs(labels, bytes)?
+        .into_iter()
+        .map(|(label, bytes)| (label, bytes.to_vec()))
+        .collect();
+    crate::presentation::model_fingerprint::preimage(adapter, &inputs).map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
+pub fn structure_model_digest_input(
+    adapter: &str,
+    labels: &js_sys::Array,
+    bytes: &js_sys::Array,
+) -> Result<js_sys::Uint8Array, JsValue> {
+    use crate::presentation::model_fingerprint::{FramePart, frame, framed_size};
+
+    let inputs = structure_inputs(labels, bytes)?;
+    let size = framed_size(
+        adapter,
+        inputs
+            .iter()
+            .map(|(label, bytes)| (label.len(), bytes.length() as usize)),
+    )
+    .map_err(JsValue::from_str)?;
+    let framed = js_sys::Uint8Array::new_with_length(size);
+    let mut offset = 0;
+    frame(
+        adapter,
+        inputs
+            .iter()
+            .map(|(label, bytes)| (label.as_str(), bytes.length() as usize, bytes)),
+        |part| match part {
+            FramePart::Header(header) => {
+                let end = offset + header.len() as u32;
+                framed.subarray(offset, end).copy_from(header);
+                offset = end;
+            }
+            FramePart::Payload(bytes) => {
+                framed.set(bytes, offset);
+                offset += bytes.length();
+            }
+        },
+    )
+    .map_err(JsValue::from_str)?;
+    Ok(framed)
+}
+
+fn structure_inputs(
+    labels: &js_sys::Array,
+    bytes: &js_sys::Array,
+) -> Result<Vec<(String, js_sys::Uint8Array)>, JsValue> {
     if labels.length() != bytes.length() {
         return Err(JsValue::from_str(
             "Structure labels and inputs differ in count",
         ));
     }
-    let inputs = labels
+    labels
         .iter()
         .zip(bytes.iter())
         .map(|(label, bytes)| {
@@ -21,10 +71,9 @@ pub fn structure_model_preimage(
             let bytes = bytes
                 .dyn_into::<js_sys::Uint8Array>()
                 .map_err(|_| JsValue::from_str("Invalid structure input bytes"))?;
-            Ok((label, bytes.to_vec()))
+            Ok((label, bytes))
         })
-        .collect::<Result<Vec<_>, JsValue>>()?;
-    crate::presentation::model_fingerprint::preimage(adapter, &inputs).map_err(JsValue::from_str)
+        .collect()
 }
 
 #[wasm_bindgen]
