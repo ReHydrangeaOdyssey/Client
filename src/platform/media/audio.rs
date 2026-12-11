@@ -17,21 +17,24 @@ pub fn audio_cache(method: &str, input: &str) -> String {
 #[wasm_bindgen]
 pub struct AdxStream(crate::audio::adx::AdxDecoder);
 
+impl AdxStream {
+    fn next_block(&mut self) -> Result<Option<Vec<f32>>, JsValue> {
+        if self.finished() {
+            Ok(None)
+        } else {
+            self.next_pcm().map(Some)
+        }
+    }
+}
+
 #[wasm_bindgen]
 impl AdxStream {
     pub fn validate_next_pcm(&mut self) -> Result<(), JsValue> {
-        let pcm = self.pull_pcm()?;
-        crate::audio::pcm::validate(&pcm, f64::from(self.sample_rate())).map_err(JsValue::from_str)
+        crate::audio::pcm::probe(self.sample_rate(), || self.next_block())
     }
 
     pub fn pull_pcm(&mut self) -> Result<Vec<f32>, JsValue> {
-        crate::audio::pcm::collect(self.sample_rate(), || {
-            if self.finished() {
-                Ok(None)
-            } else {
-                self.next_pcm().map(Some)
-            }
-        })
+        crate::audio::pcm::collect(self.sample_rate(), || self.next_block())
     }
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: Vec<u8>) -> Result<AdxStream, JsValue> {

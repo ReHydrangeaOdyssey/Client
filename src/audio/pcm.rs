@@ -1,36 +1,63 @@
 pub fn collect<E>(
     rate: u32,
-    mut next: impl FnMut() -> Result<Option<Vec<f32>>, E>,
+    next: impl FnMut() -> Result<Option<Vec<f32>>, E>,
 ) -> Result<Vec<f32>, E> {
+    let mut pcm = Vec::new();
+    visit_blocks(rate, next, |block| pcm.extend(block))?;
+    Ok(pcm)
+}
+
+pub fn probe<E: From<&'static str>>(
+    rate: u32,
+    next: impl FnMut() -> Result<Option<Vec<f32>>, E>,
+) -> Result<(), E> {
+    let mut finite = true;
+    // Read the same blocks as playback so a later decode failure retains priority.
+    let samples = visit_blocks(rate, next, |block| {
+        finite &= block.iter().all(|sample| sample.is_finite());
+    })?;
+    validate_format(samples, f64::from(rate))?;
+    if !finite {
+        return Err(INVALID_PCM.into());
+    }
+    Ok(())
+}
+
+fn visit_blocks<E>(
+    rate: u32,
+    mut next: impl FnMut() -> Result<Option<Vec<f32>>, E>,
+    mut visit: impl FnMut(Vec<f32>),
+) -> Result<usize, E> {
     // Stereo look-ahead = ceil(sample rate * 0.5 seconds) * two channels, rounded up to a codec frame.
     let wanted = (rate as usize).div_ceil(2) * 2;
-    let mut pcm = Vec::new();
-    while pcm.len() < wanted {
+    let mut samples = 0;
+    while samples < wanted {
         let Some(block) = next()? else {
             break;
         };
-        pcm.extend(block);
+        samples += block.len();
+        visit(block);
     }
-    Ok(pcm)
+    Ok(samples)
 }
 const INVALID_PCM: &str = "Invalid worker PCM";
 
-fn validate_format(pcm: &[f32], rate: f64) -> Result<(), &'static str> {
-    if !pcm.len().is_multiple_of(2) || !rate.is_finite() || rate <= 0.0 || rate.fract() != 0.0 {
+fn validate_format(samples: usize, rate: f64) -> Result<(), &'static str> {
+    if !samples.is_multiple_of(2) || !rate.is_finite() || rate <= 0.0 || rate.fract() != 0.0 {
         return Err(INVALID_PCM);
     }
     Ok(())
 }
 
 pub fn validate(pcm: &[f32], rate: f64) -> Result<(), &'static str> {
-    validate_format(pcm, rate)?;
+    validate_format(pcm.len(), rate)?;
     if pcm.iter().any(|v| !v.is_finite()) {
         return Err(INVALID_PCM);
     }
     Ok(())
 }
 pub fn channels(pcm: &[f32], rate: f64) -> Result<[Vec<f32>; 2], &'static str> {
-    validate_format(pcm, rate)?;
+    validate_format(pcm.len(), rate)?;
     let mut channels = [
         Vec::with_capacity(pcm.len() / 2),
         Vec::with_capacity(pcm.len() / 2),
