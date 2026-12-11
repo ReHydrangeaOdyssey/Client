@@ -204,6 +204,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetOperationDestinations" => super::import_journal::destinations(&a[0]),
         "assetImportBatch" => super::import_batch::validate(&a[0]),
         "assetRepairOperation" => super::import_repair::validate(&a[0], &a[1]),
+        "committedAssetRepairPlan" => super::import_repair::committed_plan(&a[0], &a[1]),
         "assetWriterState" => super::writer_state::validate(&a[0]),
         "assetWriterStopped" => super::writer_state::stopped(&a[0], &a[1], &a[2]),
         "assetBatchWriterStopped" => super::writer_state::batch_stopped(&a[0], &a[1], &a[2]),

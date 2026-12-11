@@ -1,4 +1,5 @@
 import {rustCore} from "../../shared/rust-core.js";
+import {assetPolicy} from "../../shared/io.js";
 import {assetHash, writeAssetBlob} from "../storage/asset-blob.js";
 import {readDestination, restoreMissingCommittedPath, verifyPrevious, verifyRetainedPath} from "./asset-direct-placement-files.js";
 import {pendingImportBatches, readBatchRepairs, readDirectRecoveryItems, storeBatchRepair} from "./asset-import-batches.js";
@@ -123,15 +124,16 @@ async function planCommittedRepairs(batch, items, existingByItem, provided = nul
 }
 
 async function committedRepairPlan(batch, repair, repairId = null, confirmedAt = null) {
-  const affected = new Set(repair.paths);
-  return storeBatchRepair(batch, {
-    schema_version:1, repair_id:repairId ?? await allocateLocalId("operation_id"), operation_id:batch.operation_id,
-    phase:"prepared", action:"repair", scope_import_id:repair.item.import_id, base_phase:"committed", confirmed_at:confirmedAt,
-    entries:repair.plan.entries.map(({destination_path:path,new_sha256:sha256}) => ({
-      path, expected_before_sha256:affected.has(path) ? repair.damaged.get(path) ?? null : sha256, expected_after_sha256:sha256,
-      source_path:affected.has(path) ? repair.sourcePath : null, import_id:repair.item.import_id,
-    })),
-  });
+  const planned = assetPolicy("committedAssetRepairPlan", {
+    repair_id:repairId ?? await allocateLocalId("operation_id"),
+    operation_id:batch.operation_id,
+    scope_import_id:repair.item.import_id,
+    confirmed_at:confirmedAt,
+    source_path:repair.sourcePath,
+    affected:Object.fromEntries(repair.paths.map(path => [path, repair.damaged.get(path) ?? null])),
+  }, repair.plan.entries);
+  if (!planned.ok) throw new Error(planned.error);
+  return storeBatchRepair(batch, planned.value);
 }
 
 function repairPayloadPath(repairId) {

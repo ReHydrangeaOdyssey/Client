@@ -1,7 +1,41 @@
 use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64 as id};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::browser_policy::hash;
+
+pub fn committed_plan(request: &Value, entries: &Value) -> Result<Value, &'static str> {
+    let entries = entries.as_array().ok_or("Missing original repair paths")?;
+    let affected = request["affected"]
+        .as_object()
+        .ok_or("Missing affected repair paths")?;
+    let scope = &request["scope_import_id"];
+    let planned: Vec<_> = entries
+        .iter()
+        .map(|entry| {
+            let path = &entry["destination_path"];
+            let sha256 = &entry["new_sha256"];
+            let damaged = path.as_str().and_then(|path| affected.get(path));
+            json!({
+                "path": path,
+                "expected_before_sha256": damaged.unwrap_or(sha256),
+                "expected_after_sha256": sha256,
+                "source_path": damaged.map_or(&Value::Null, |_| &request["source_path"]),
+                "import_id": scope,
+            })
+        })
+        .collect();
+    Ok(json!({
+        "schema_version": 1,
+        "repair_id": request["repair_id"],
+        "operation_id": request["operation_id"],
+        "phase": "prepared",
+        "action": "repair",
+        "scope_import_id": scope,
+        "base_phase": "committed",
+        "confirmed_at": request["confirmed_at"],
+        "entries": planned,
+    }))
+}
 
 pub fn validate(plan: &Value, origin: &Value) -> Result<Value, &'static str> {
     let operation_id = id(&plan["operation_id"]).ok_or("Invalid repair operation ID")?;
