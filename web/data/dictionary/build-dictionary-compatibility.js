@@ -1,7 +1,5 @@
 import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
-import {rustCore} from "../../shared/rust-core.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
-import {decodeScene} from "../../scene/scene-schema.js";
 import {prepareCriticalSceneCheck} from "../../scene/scene-resources.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
@@ -17,18 +15,16 @@ function incompatible(path, diagnostic) {
 }
 
 async function checkScene(bytes, name, candidate, previous) {
-  const paths = assetPolicy("sceneRuntimeDictionaryPaths", decoder.decode(bytes), name);
-  if (!paths.ok) return incompatible(`assets/scene/${name}.json`, paths.error);
-  for (const [path, extension, key] of paths.value) {
+  const checked = assetPolicy("sceneDictionaryCompatibility", decoder.decode(bytes), name, Boolean(previous));
+  if (!checked.ok) return incompatible(`assets/scene/${name}.json`, checked.error);
+  const {paths, criticalScene} = checked.value;
+  for (const [path, extension, key] of paths) {
     if (!path.startsWith("./assets/") || !await candidate.hasCanonicalAssetKey(key, extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
-  if (previous) {
-    const scene = decodeScene(rustCore(), bytes, name, {fatal:true});
-    if (!scene.ok) return scene;
-    if (!scene.value.critical.length) return ok(null);
-    const confirm = prepareCriticalSceneCheck(scene.value);
-    for (const reference of scene.value.critical) {
+  if (criticalScene) {
+    const confirm = prepareCriticalSceneCheck(criticalScene);
+    for (const reference of criticalScene.critical) {
       const references = [reference];
       if (!(await confirm(references, previous)).ok) continue;
       const result = await confirm(references, candidate);

@@ -2,11 +2,41 @@ mod audio;
 pub use audio::{AudioDictionary, AudioReferenceKind};
 
 use super::{
-    asset_path_key, hash, import_extension, safe_asset, valid_asset_basename, valid_sha256,
+    asset_path_key, hash, import_extension, runtime_dictionary_extension, safe_asset,
+    valid_asset_basename, valid_sha256,
 };
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) fn scene_paths(
+    method: &str,
+    text: &str,
+    name: &str,
+    include_critical: bool,
+) -> Result<Value, &'static str> {
+    let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
+    let paths = scene.dictionary_asset_paths()?;
+    if method == "sceneDictionaryPaths" {
+        return Ok(json!(paths));
+    }
+    let runtime: Vec<_> = paths
+        .into_iter()
+        .filter_map(|path| {
+            let extension = runtime_dictionary_extension(path)?;
+            let key = path
+                .strip_prefix("./assets/")
+                .filter(|path| safe_asset(path))
+                .map(asset_path_key);
+            Some((path, extension, key))
+        })
+        .collect();
+    if method == "sceneRuntimeDictionaryPaths" {
+        return Ok(json!(runtime));
+    }
+    let critical_scene = (include_critical && !scene.critical.is_empty()).then_some(&scene);
+    Ok(json!({"paths":runtime,"criticalScene":critical_scene}))
+}
 
 #[test]
 fn independent_dictionary_entries_match_the_published_shape() {

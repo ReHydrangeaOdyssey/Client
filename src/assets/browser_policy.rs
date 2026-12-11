@@ -124,29 +124,13 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryDigestEntries" => dictionary_digests::dictionary_digest_entries(&a[0]),
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
-        "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" => {
-            let text = a[0].as_str().ok_or("invalid_scene")?;
-            let name = a[1].as_str().ok_or("invalid_scene_name")?;
-            let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
-            let paths = scene.dictionary_asset_paths()?;
-            if method == "sceneRuntimeDictionaryPaths" {
-                Ok(json!(
-                    paths
-                        .into_iter()
-                        .filter_map(|path| {
-                            runtime_dictionary_extension(path).map(|extension| {
-                                let key = path
-                                    .strip_prefix("./assets/")
-                                    .filter(|path| safe_asset(path))
-                                    .map(asset_path_key);
-                                (path, extension, key)
-                            })
-                        })
-                        .collect::<Vec<_>>()
-                ))
-            } else {
-                Ok(json!(paths))
-            }
+        "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" | "sceneDictionaryCompatibility" => {
+            dictionary::scene_paths(
+                method,
+                a[0].as_str().ok_or("invalid_scene")?,
+                a[1].as_str().ok_or("invalid_scene_name")?,
+                a[2] == true,
+            )
         }
         "initialProgressAssetPaths" => {
             let text = a[0].as_str().ok_or("invalid_scene")?;
