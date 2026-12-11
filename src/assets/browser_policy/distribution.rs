@@ -16,7 +16,7 @@ pub(super) fn download_plan(files: &Value, initial: bool) -> Result<Value, &'sta
     for file in files {
         total += file[1].as_f64().ok_or("invalid_distribution_file_size")?;
     }
-    let order = initial.then(|| initial_scene_order(files));
+    let order = initial.then(|| initial_scene_order(files, |file| &file[0]));
     Ok(json!({"totalBytes":total,"order":order}))
 }
 
@@ -49,8 +49,8 @@ pub(crate) fn managed_download_plan(
     Ok(json!({"totalBytes": total, "firstMismatch": mismatch}))
 }
 
-fn initial_scene_order(files: &[Value]) -> Vec<usize> {
-    let priority = INITIAL_SCENES.map(|scene| files.iter().position(|file| file[0] == scene));
+fn initial_scene_order(files: &[Value], path: impl Fn(&Value) -> &Value) -> Vec<usize> {
+    let priority = INITIAL_SCENES.map(|scene| files.iter().position(|file| path(file) == scene));
     let remaining = (0..files.len()).filter(|index| !priority.contains(&Some(*index)));
     priority.into_iter().flatten().chain(remaining).collect()
 }
@@ -75,6 +75,31 @@ pub fn manifest(value: &Value) -> Result<Value, &'static str> {
 
 pub(super) fn fixed_build_placement(value: &Value) -> Result<Value, &'static str> {
     placement(value, true)
+}
+
+pub(super) fn build_staging_plan(
+    manifest: &Value,
+    fixed_build: bool,
+    initial: bool,
+) -> Result<Value, &'static str> {
+    let mut plan = placement(manifest, fixed_build)?;
+    if !plan["invalid_path"].is_null() {
+        return Ok(plan);
+    }
+    let files = manifest["files"].as_array().ok_or("invalid_manifest")?;
+    let mut total = 0.0;
+    for file in files {
+        if file["path"] == "static_manifest.json" {
+            return Ok(json!({"invalid_path": file["path"]}));
+        }
+        // Progress total = sum of the validated file sizes in manifest order.
+        total += file["size_bytes"]
+            .as_f64()
+            .ok_or("invalid_distribution_file_size")?;
+    }
+    plan["totalBytes"] = json!(total);
+    plan["order"] = json!(initial.then(|| initial_scene_order(files, |file| &file["path"])));
+    Ok(plan)
 }
 
 pub(super) fn static_inventory(text: &str, version: &Value) -> Result<Value, &'static str> {

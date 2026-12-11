@@ -7,7 +7,7 @@ import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, distributionDownloadPlan, isOptionalScene} from "../distribution/distribution-scenes.js";
+import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-scenes.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 
@@ -64,8 +64,8 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   }
   const cache = await caches.open(cacheName);
   const manifest = manifestPlacementInput(candidate.manifestHash, candidate.files);
-  const plan = assetPolicy(candidate.generation ? "fixedBuildPlacement" : "manifest", JSON.stringify(manifest));
-  if (!plan.ok || plan.value.invalid_path || manifest.files.some(entry => entry.path === staticManifestPath))
+  const plan = assetPolicy("clientBuildStagingPlan", manifest, Boolean(candidate.generation), initial);
+  if (!plan.ok || plan.value.invalid_path)
     return fail("更新候補の配布パスが不正です。");
   const manifestUrl = new URL(staticManifestPath, scope);
   const manifestParts = buildStorageParts(candidate.id, staticManifestPath);
@@ -83,7 +83,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
   const contents = new Map();
   const unavailable = new Map();
   const sourceOptions = {readSource, reuseStored:repairActive || (initial && manifestMatches), signal};
-  const {totalBytes, order} = distributionDownloadPlan(manifest.files, initial);
+  const {totalBytes, order} = plan.value;
   let received = 0;
   const receivedByFile = new Map();
   const progress = () => onProgress("Clientを取得・検証中", contents.size, manifest.files.length,
@@ -118,7 +118,7 @@ export async function stageClientBuild(candidate, scope, onProgress, {
     if (!saved.ok) throw new Error(saved.error);
     return {blob:new Blob([saved.value]), hash:manifest.files[index].sha256};
   }
-  for (const index of order) {
+  for (const index of order ?? manifest.files.keys()) {
     const entry = manifest.files[index];
     const saved = await collect(index);
     if (!saved.ok) {
