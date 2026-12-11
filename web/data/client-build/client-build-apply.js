@@ -10,7 +10,7 @@ import {openBuildFile} from "./client-build-storage.js";
 import {DICTIONARY_DIGESTS_PATH, GAME_ASSETS_SOURCE_PATH} from "../game-assets/asset-source.js";
 import {fetchDictionaryPolicy, readDictionaryPolicy, saveOperatorPolicy} from "../dictionary/dictionary-update-policy.js";
 import {controlCandidateBuild, requestBuildWorker} from "../distribution/distribution-worker.js";
-import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {cacheFile, staticInventory} from "../distribution/distribution-files.js";
 import {staticPrefix} from "../distribution/distribution-cache-names.js";
 import {verifyBuildDictionaryCompatibility} from "../dictionary/build-dictionary-compatibility.js";

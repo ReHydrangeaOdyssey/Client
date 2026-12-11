@@ -1,7 +1,7 @@
 import init, * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 import {boundary, fail, ok} from "../shared/io.js";
-import {readFixedClientBuild} from "./distribution/distribution-metadata.js";
+import {readFixedClientBuild} from "./client-build/client-build-manifests.js";
 import {stageClientBuild} from "./client-build/client-build-candidate.js";
 import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary/dictionary-release.js";
 import {checkedDictionaryReplacement} from "./dictionary/dictionary-activation.js";

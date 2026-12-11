@@ -1,5 +1,5 @@
 import {boundary} from "../../shared/io.js";
-import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {fetchDictionaryPolicy, readDictionaryUpdatePreference} from "../dictionary/dictionary-update-policy.js";
 import {checkDictionaryRelease} from "../dictionary/dictionary-release.js";
 

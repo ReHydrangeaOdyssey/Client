@@ -8,7 +8,7 @@ import {corruptData} from "../distribution/distribution-errors.js";
 import {validateStaticSources} from "../distribution/static-source-validation.js";
 import {cacheDistributionManifest, cacheStaticFile, manifestPlacementInput, storeStaticFile,
   verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
-import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
 import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, distributionDownloadPlan, isOptionalScene} from "../distribution/distribution-scenes.js";

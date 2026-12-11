@@ -1,4 +1,4 @@
-import {checkPublishedClientBuild} from "../distribution/distribution-metadata.js";
+import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {reportError} from "../../shared/error-log.js";
 import {boundary} from "../../shared/io.js";
 import {stageClientBuild} from "./client-build-candidate.js";
