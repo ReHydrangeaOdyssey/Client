@@ -26,6 +26,11 @@ export class AnimationDependencies {
     this.#dependencyResolver ??= new (rustCore().AnimationDependencyCore)(base, [...this.#paths]);
     return readPlan(this.#dependencyResolver.resolve(reference));
   }
+  resolveBatch(references) {
+    if (references.length === 0) return [];
+    this.#dependencyResolver ??= new (rustCore().AnimationDependencyCore)(this.file, [...this.#paths]);
+    return JSON.parse(this.#dependencyResolver.resolve_batch(references));
+  }
   async atlas(path) {
     this.signal?.throwIfAborted();
     if(this.#atlases.has(path))return;

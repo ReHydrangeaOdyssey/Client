@@ -31,11 +31,17 @@ async function loadArmatureImages(model,deps) {
 async function loadDependencies(model,file,deps) {
   await deps.initialize();
   const dependencies=plan("dependencies",model.kind,model.raw,file);
-  for(const ref of dependencies.atlases){const path=deps.resolve(ref);if(!path)throw new Error("Unresolved animation plist");await deps.atlas(path);}
-  for(const ref of dependencies.images) {
-    const path = deps.resolve(ref);
-    if (!path) throw new Error("Unresolved animation texture dependency");
-    if (deps.inspect) await deps.confirmFile(path);
+  const resolved = deps.resolveBatch([...dependencies.atlases, ...dependencies.images]);
+  // Consume results in authored order so earlier file errors keep their precedence.
+  for (const [index, outcome] of resolved.entries()) {
+    const path = planValue(outcome);
+    if (index < dependencies.atlases.length) {
+      if (!path) throw new Error("Unresolved animation plist");
+      await deps.atlas(path);
+    } else {
+      if (!path) throw new Error("Unresolved animation texture dependency");
+      if (deps.inspect) await deps.confirmFile(path);
+    }
   }
 }
 async function armatureRuntime(model,key,deps,selected) {

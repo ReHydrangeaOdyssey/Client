@@ -105,6 +105,22 @@ impl AnimationDependencyCore {
             crate::assets::browser_policy::DependencyResolver::lookup(&self.0, reference),
         )
     }
+
+    pub fn resolve_batch(&self, references: Vec<String>) -> String {
+        use crate::assets::browser_policy::DependencyResolver;
+        use serde_json::{Value, json};
+
+        let outcomes = references
+            .iter()
+            .map(
+                |reference| match DependencyResolver::lookup(&self.0, reference) {
+                    Ok(value) => json!({"ok":true,"value":value}),
+                    Err(error) => json!({"ok":false,"error":error}),
+                },
+            )
+            .collect();
+        Value::Array(outcomes).to_string()
+    }
 }
 
 #[wasm_bindgen]
