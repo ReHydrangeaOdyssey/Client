@@ -26,6 +26,16 @@ pub fn validate_scene(text: &str, name: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn validate_scene_critical_bindings(text: &str, name: &str) -> String {
+    response(crate::ui::scene::Scene::parse(text, name).map(|scene| {
+        match crate::ui::view::View::scene_critical_bindings(&scene) {
+            Ok(bindings) => json!({"ok":true,"value":bindings}),
+            Err(error) => json!({"ok":false,"error":error,"code":"SCENE_DATA_INVALID"}),
+        }
+    }))
+}
+
+#[wasm_bindgen]
 pub fn resolve_transition(text: &str, condition_values: &str) -> String {
     response((|| {
         let transition: crate::ui::scene::Transition = crate::serialization::json::parse(text)?;

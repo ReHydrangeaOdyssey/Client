@@ -1,6 +1,6 @@
 import {boundary, ok} from "../../shared/io.js";
-import {confirmCriticalSceneFiles} from "../../scene/scene-resources.js";
-import {decodeScene} from "../../scene/scene-schema.js";
+import {confirmCriticalSceneBindings} from "../../scene/scene-resources.js";
+import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 
 export async function prepareStartupGameData({
@@ -55,10 +55,11 @@ export async function checkSavedTitle(readScene, wasm, assets, signal) {
       : title.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED";
     return {...title, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
   }
-  const schema = decodeScene(wasm, title.value, "title");
+  const schema = decodeCriticalSceneBindings(wasm, title.value, "title");
   if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
     startupMessage:"タイトルの画面データに問題があります。"};
-  const checked = await confirmCriticalSceneFiles(schema.value, assets, signal);
+  const bindings = schema.value;
+  const checked = bindings.ok ? await confirmCriticalSceneBindings(bindings.value, assets, signal) : bindings;
   return checked.ok ? checked : {...checked, startupCode:checked.code,
     startupMessage:"タイトルに必要な素材を確認できませんでした。起動エラーの詳細を確認してください。"};
 }
