@@ -9,23 +9,19 @@ export async function prepareManagedAssets(cache, candidate, scope, contents, on
   const raw = contents.get(GAME_ASSETS_MANIFEST_PATH);
   if (!raw) return fail("GameAssets全量目録がありません。");
   const wasm = rustCore();
-  const parsed = parseGameAssetsManifest(wasm, raw);
+  const parsed = parseGameAssetsManifest(wasm, raw, candidate.files);
   if (!parsed.ok) return parsed;
-  const staticEntries = new Map(candidate.files.map(entry => [entry.path, entry]));
   const files = Object.create(null);
-  const entries = parsed.value.files;
-  const totalBytes = entries.reduce((total, entry) =>
-    total + (staticEntries.has(entry.path) ? 0 : entry.size_bytes), 0);
+  const {files:entries, plan:{totalBytes, firstMismatch}} = parsed.value;
   let prepared = 0;
   let received = 0;
   const progress = () => onProgress("ゲームデータを取得・検証中", prepared, entries.length,
-    {received, total:Number.isSafeInteger(totalBytes) ? totalBytes : null});
+    {received, total:totalBytes});
   progress();
-  for (const entry of entries) {
+  for (const [index, entry] of entries.entries()) {
     sourceOptions.signal?.throwIfAborted();
     const path = entry.path.slice(2);
-    const shared = staticEntries.get(entry.path);
-    if (shared && (shared.sha256 !== entry.sha256 || shared.size_bytes !== entry.size_bytes))
+    if (index === firstMismatch)
       return {...fail("静的配布目録とGameAssets全量目録が一致しません。"), path};
     if (unavailable.has(path)) continue;
     const priorReceived = received;

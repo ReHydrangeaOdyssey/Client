@@ -21,6 +21,17 @@ pub fn validate_game_assets_manifest(text: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub fn plan_managed_assets(text: &str, client_files: &str) -> String {
+    response((|| {
+        let manifest = crate::assets::game_assets::manifest(text)?;
+        let client =
+            serde_json::from_str(client_files).map_err(|_| "invalid_distribution_files")?;
+        let plan = crate::assets::browser_policy::managed_download_plan(&client, &manifest.files)?;
+        Ok(json!({"files": manifest.files, "plan": plan}))
+    })())
+}
+
+#[wasm_bindgen]
 pub fn validate_startup_dictionary_digests(manifest: &str, digests: &str) -> String {
     crate::serialization::value::response(
         crate::assets::browser_policy::startup_dictionary_digests(manifest, digests),

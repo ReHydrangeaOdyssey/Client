@@ -20,6 +20,35 @@ pub(super) fn download_plan(files: &Value, initial: bool) -> Result<Value, &'sta
     Ok(json!({"totalBytes":total,"order":order}))
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn managed_download_plan(
+    client: &Value,
+    game: &[crate::assets::game_assets::Entry],
+) -> Result<Value, &'static str> {
+    let client = client.as_array().ok_or("invalid_distribution_files")?;
+    let shared: BTreeMap<_, _> = client
+        .iter()
+        .filter_map(|entry| Some((entry["path"].as_str()?, entry)))
+        .collect();
+    let mut total = Some(0_u64);
+    let mut mismatch = None;
+    for (index, entry) in game.iter().enumerate() {
+        if let Some(client_entry) = shared.get(entry.path.as_str()) {
+            if client_entry["size_bytes"].as_u64() != Some(entry.size_bytes)
+                || client_entry["sha256"].as_str() != Some(entry.sha256.as_str())
+            {
+                mismatch.get_or_insert(index);
+            }
+        } else {
+            // Progress total = sum of sizes for paths absent from the Client manifest.
+            total = total
+                .and_then(|total| total.checked_add(entry.size_bytes))
+                .filter(|total| *total <= MAX_SAFE_INTEGER);
+        }
+    }
+    Ok(json!({"totalBytes": total, "firstMismatch": mismatch}))
+}
+
 fn initial_scene_order(files: &[Value]) -> Vec<usize> {
     let priority = INITIAL_SCENES.map(|scene| files.iter().position(|file| file[0] == scene));
     let remaining = (0..files.len()).filter(|index| !priority.contains(&Some(*index)));

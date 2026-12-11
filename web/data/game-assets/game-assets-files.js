@@ -37,11 +37,13 @@ export async function readFile(directory, name) {
   return fileBytes(await readDirectoryFile(directory, name));
 }
 
-export function parseGameAssetsManifest(wasm, bytes) {
+export function parseGameAssetsManifest(wasm, bytes, clientFiles = null) {
   const text = DECODER.decode(bytes);
-  const parsed = JSON.parse(wasm.validate_game_assets_manifest(text));
+  const parsed = JSON.parse(clientFiles === null ? wasm.validate_game_assets_manifest(text)
+    : wasm.plan_managed_assets(text, JSON.stringify(clientFiles)));
   if (!parsed.ok) return corruptData("game_assets", MANIFEST, parsed.error);
-  return ok({text, files: parsed.value.files});
+  const {files, plan} = parsed.value;
+  return ok(plan === undefined ? {text, files} : {text, files, plan});
 }
 
 async function fileBytes(file) {

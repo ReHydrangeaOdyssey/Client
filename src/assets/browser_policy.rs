@@ -27,6 +27,8 @@ use dictionary_revision::{
     dictionary_generation, dictionary_matches_manifest, dictionary_publication_revision,
     dictionary_replacement,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use distribution::managed_download_plan;
 pub use distribution::manifest;
 use distribution::{shared_distribution_assets, static_manifest_v2};
 
