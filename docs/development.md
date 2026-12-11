@@ -85,7 +85,7 @@ python tools/build.py --publication-root /path/to/publication
 
 ## HTTPSでの確認
 
-[tools/serve_https.py](../tools/serve_https.py)は既定で `target/local-publication/` の固定Buildと独立辞書を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。辞書世代は初回が1で、次回は既存の世代番号を使用する。辞書目録の内容を更新するときは `--dictionary-version` に既存より大きな番号を指定する。
+[tools/serve_https.py](../tools/serve_https.py)は既定で `target/local-publication/` の固定Buildと独立辞書を配信する。証明書と秘密鍵は配信ディレクトリの外へ用意する。辞書世代は初回が1で、辞書目録が変わったときは自動で番号を1つ進める。番号を明示する場合、新しい目録には `--dictionary-version` に既存より大きな番号を指定する。
 
 ```sh
 python tools/serve_https.py --build --mode local --cert /path/to/server.crt --key /path/to/server.key

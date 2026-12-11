@@ -25,15 +25,12 @@ BUILD_MANIFEST = "static_manifest.json"
 DICTIONARY_MANIFEST = "asset_dictionary_manifest.json"
 DICTIONARY_EXTENSIONS = ("css", "exportjson", "hca", "html", "jpg", "js", "json", "plist", "png", "usm")
 
-def dictionary_version_for_build(root, requested):
-    if requested is not None:
-        version = requested
-    else:
-        marker = root / DICTIONARY_MANIFEST
-        version = read_manifest(marker.read_bytes(), DICTIONARY_MANIFEST).get("dictionary_version") if marker.is_file() else 1
+def dictionary_version_arguments(version):
+    if version is None:
+        return ["--auto-version"]
     if type(version) is not int or not 1 <= version < 1 << 53:
         raise ValueError("辞書世代には正の安全な整数を指定してください。")
-    return version
+    return ["--dictionary-version", str(version)]
 
 
 def required_file(root, relative):
@@ -257,7 +254,7 @@ def prepare_build(args, root):
         value = getattr(args, name)
         if value is not None:
             command.extend(["--" + name.replace("_", "-"), str(value)])
-    version = dictionary_version_for_build(root, args.dictionary_version)
+    version_options = dictionary_version_arguments(args.dictionary_version)
     repository = (args.managed_assets_root or CLIENT_ROOT / "assets").resolve()
     commit = subprocess.check_output(
         ["git", "-C", str(CLIENT_ROOT), "rev-parse", "HEAD:assets"], text=True,
@@ -272,14 +269,14 @@ def prepare_build(args, root):
                          f"コミット {commit} / 不足: {', '.join(missing)}")
     subprocess.run([sys.executable, str(CLIENT_ROOT / "tools" / "publish_dictionary.py"),
                     "--output", str(root), "--game-assets", str(repository), "--commit", commit,
-                    "--dictionary-version", str(version)], check=True)
+                    *version_options], check=True)
     command.extend(["--publication-root", str(root)])
     subprocess.run(command, check=True)
 
 
 def verify_build_destination(args, root):
     require_separate_publication_root(root, CLIENT_ROOT, args.managed_assets_root or CLIENT_ROOT / "assets")
-    dictionary_version_for_build(root, args.dictionary_version)
+    dictionary_version_arguments(args.dictionary_version)
     if root.exists() and (not root.is_dir() or (
             any(root.iterdir()) and not (root / DICTIONARY_MANIFEST).is_file())):
         raise ValueError("空のフォルダーか既存の固定世代の公開フォルダーを指定してください。")
@@ -311,7 +308,7 @@ Allow inbound TCP on the selected port through the host firewall for that subnet
     parser.add_argument("--api-config", type=pathlib.Path, help="API configuration passed to --build")
     parser.add_argument("--client-version", help="Immutable Client version forwarded to --build")
     parser.add_argument("--dictionary-version", type=int,
-                        help="Dictionary version for a fixed build (default: existing version, or 1)")
+                        help="Dictionary version for a fixed build (default: automatically increment when the manifest changes)")
     parser.add_argument("--character-fallback", type=pathlib.Path,
                         help="Explicit redistributable character PNG forwarded to --build")
     parser.add_argument("--dictionary-digests", type=pathlib.Path, help="Dictionary SHA-256 list forwarded to --build")

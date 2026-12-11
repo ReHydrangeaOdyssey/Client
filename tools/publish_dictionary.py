@@ -33,7 +33,7 @@ def dictionary_input(repository, commit):
         yield path, raw
 
 
-def check_previous_manifest(raw, version, candidate):
+def previous_dictionary_version(raw):
     previous = json.loads(raw, object_pairs_hook=unique_object)
     previous_version = previous.get("dictionary_version") if isinstance(previous, dict) else None
     if (not isinstance(previous, dict)
@@ -41,13 +41,23 @@ def check_previous_manifest(raw, version, candidate):
                    for key in ("schema_version", "dictionary_schema_version"))
             or type(previous_version) is not int or not 1 <= previous_version <= MAX_SAFE_INTEGER):
         raise ValueError("Invalid previous dictionary manifest")
+    return previous_version
+
+
+def check_previous_manifest(raw, version, candidate):
+    previous_version = previous_dictionary_version(raw)
     if version < previous_version:
         raise ValueError("Dictionary version cannot decrease")
     if version == previous_version and raw != candidate:
-        raise ValueError("Dictionary version already has a different manifest")
+        raise ValueError(f"Dictionary version {version} already has a different manifest; choose a higher version")
 
 
 def publish_dictionary(output, repository, commit, version, previous_manifest=None):
+    latest = output / MANIFEST
+    previous = latest.read_bytes() if version is None and latest.is_file() else None
+    automatic = version is None
+    if automatic:
+        version = previous_dictionary_version(previous) if previous is not None else 1
     if not 1 <= version <= MAX_SAFE_INTEGER:
         raise ValueError("Dictionary version must be a positive safe integer")
     files = list(dictionary_input(repository, commit))
@@ -59,8 +69,18 @@ def publish_dictionary(output, repository, commit, version, previous_manifest=No
         "files": [{"path":path, "size_bytes":len(raw), "sha256":hashlib.sha256(raw).hexdigest()}
                   for path, raw in files],
     }
-    data = (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    data = manifest_bytes(manifest)
+    if automatic and previous is not None and previous != data:
+        if version == MAX_SAFE_INTEGER:
+            raise ValueError("No higher dictionary version can be represented")
+        version += 1
+        manifest["dictionary_version"] = version
+        data = manifest_bytes(manifest)
     publish_files(output, version, data, files, previous_manifest)
+
+
+def manifest_bytes(manifest):
+    return (json.dumps(manifest, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
 def reuse_dictionary(output, source, version, previous_manifest=None):
@@ -144,10 +164,14 @@ def main():
     source.add_argument("--commit", help="GameAssets commit to publish")
     source.add_argument("--reuse-generation", type=pathlib.Path,
                         help="Directory containing an already published fixed manifest and dictionary files")
-    parser.add_argument("--dictionary-version", required=True, type=int)
+    version = parser.add_mutually_exclusive_group(required=True)
+    version.add_argument("--dictionary-version", type=int)
+    version.add_argument("--auto-version", action="store_true", help="Select a version for local test publication")
     parser.add_argument("--previous-manifest", type=pathlib.Path,
                         help="Previously published dictionary manifest when assembling a fresh deployment directory")
     args = parser.parse_args()
+    if args.auto_version and (args.reuse_generation is not None or args.previous_manifest is not None):
+        parser.error("--auto-version is for local publication from a GameAssets commit")
     try:
         if args.reuse_generation is not None:
             reuse_dictionary(args.output, args.reuse_generation, args.dictionary_version, args.previous_manifest)

@@ -249,15 +249,20 @@ class AssetRouting(unittest.TestCase):
                         server.prepare_build(args, root)
                     run.assert_not_called()
 
-    def test_default_https_dictionary_version_reuses_the_published_version(self):
+    def test_automatic_dictionary_version_preserves_the_previous_generation(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
-            self.assertEqual(server.dictionary_version_for_build(root, None), 1)
-            (root / server.DICTIONARY_MANIFEST).write_text('{"dictionary_version":7}', encoding="utf-8")
-            self.assertEqual(server.dictionary_version_for_build(root, None), 7)
-            self.assertEqual(server.dictionary_version_for_build(root, 8), 8)
-            with self.assertRaises(ValueError):
-                server.dictionary_version_for_build(root, 0)
+            previous = root / "dictionaries/1" / server.DICTIONARY_MANIFEST
+            latest = root / server.DICTIONARY_MANIFEST
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(root, root / "fixture", "a" * 40, None)
+                original = previous.read_bytes()
+                publish_dictionary.publish_dictionary(root, root / "fixture", "a" * 40, None)
+                self.assertEqual(latest.read_bytes(), original)
+                publish_dictionary.publish_dictionary(root, root / "fixture", "b" * 40, None)
+                self.assertEqual(json.loads(latest.read_bytes())["dictionary_version"], 2)
+                self.assertEqual(previous.read_bytes(), original)
 
     def test_repository_packaging_keeps_unrecognized_committed_files(self):
         commit = "a" * 40
