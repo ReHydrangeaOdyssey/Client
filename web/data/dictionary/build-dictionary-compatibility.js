@@ -6,7 +6,6 @@ import {confirmCriticalSceneFiles} from "../../scene/scene-resources.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-scenes.js";
 
-const extensions = ["png", "jpg", "hca", "usm", "plist", "exportjson"];
 const decoder = new TextDecoder("utf-8", {fatal:true});
 
 function incompatible(path, diagnostic) {
@@ -18,11 +17,9 @@ function incompatible(path, diagnostic) {
 }
 
 async function checkScene(bytes, name, candidate, previous) {
-  const paths = assetPolicy("sceneDictionaryPaths", decoder.decode(bytes), name);
+  const paths = assetPolicy("sceneRuntimeDictionaryPaths", decoder.decode(bytes), name);
   if (!paths.ok) return incompatible(`assets/scene/${name}.json`, paths.error);
-  for (const path of paths.value) {
-    const extension = path.split(".").at(-1).toLowerCase();
-    if (!extensions.includes(extension)) continue;
+  for (const [path, extension] of paths.value) {
     if (!path.startsWith("./assets/") || !await candidate.canonicalAssetPath(path.slice(9), extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }

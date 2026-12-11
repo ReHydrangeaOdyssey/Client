@@ -3,6 +3,13 @@ use std::borrow::Cow;
 pub(super) const DICTIONARY_EXTENSIONS: [&str; 6] =
     ["png", "jpg", "hca", "usm", "plist", "exportjson"];
 
+pub fn runtime_dictionary_extension(path: &str) -> Option<&'static str> {
+    let extension = path.rsplit('.').next().unwrap_or_default();
+    DICTIONARY_EXTENSIONS
+        .into_iter()
+        .find(|supported| extension.eq_ignore_ascii_case(supported))
+}
+
 pub fn local_path(path: &str) -> bool {
     !path.is_empty()
         && !path.chars().any(char::is_control)

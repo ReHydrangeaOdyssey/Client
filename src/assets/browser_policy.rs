@@ -36,7 +36,7 @@ use import::{dictionary_import_plan, import_directory_entries, import_relative_o
 
 pub(super) use paths::import_extension;
 use paths::{DICTIONARY_EXTENSIONS, asset_path_key, valid_asset_basename};
-pub use paths::{local_path, safe_asset};
+pub use paths::{local_path, runtime_dictionary_extension, safe_asset};
 
 pub fn hash(value: &Value) -> bool {
     value.as_str().is_some_and(valid_sha256)
@@ -115,11 +115,23 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         "dictionaryDigestEntries" => dictionary_digests::dictionary_digest_entries(&a[0]),
         "dictionaryMatchesManifest" => dictionary_matches_manifest(&a[0], &a[1]),
-        "sceneDictionaryPaths" => {
+        "sceneDictionaryPaths" | "sceneRuntimeDictionaryPaths" => {
             let text = a[0].as_str().ok_or("invalid_scene")?;
             let name = a[1].as_str().ok_or("invalid_scene_name")?;
             let scene = crate::ui::scene::Scene::parse(text, name).map_err(|_| "invalid_scene")?;
-            Ok(json!(scene.dictionary_asset_paths()?))
+            let paths = scene.dictionary_asset_paths()?;
+            if method == "sceneRuntimeDictionaryPaths" {
+                Ok(json!(
+                    paths
+                        .into_iter()
+                        .filter_map(|path| {
+                            runtime_dictionary_extension(path).map(|extension| (path, extension))
+                        })
+                        .collect::<Vec<_>>()
+                ))
+            } else {
+                Ok(json!(paths))
+            }
         }
         "initialProgressAssetPaths" => {
             let text = a[0].as_str().ok_or("invalid_scene")?;

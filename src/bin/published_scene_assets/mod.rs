@@ -1,4 +1,4 @@
-use reorsg_client::assets::browser_policy::dispatch;
+use reorsg_client::assets::browser_policy::{dispatch, runtime_dictionary_extension};
 use reorsg_client::{
     serialization,
     ui::{runtime::Runtime, scene::Scene, view::View},
@@ -198,12 +198,7 @@ pub(crate) fn verify(build: &Path, manifest: &Value, dictionary: &Path) -> Resul
             .dictionary_asset_paths()
             .map_err(|error| format!("{path}: {error}"))?;
         for reference in references {
-            let extension = reference
-                .rsplit('.')
-                .next()
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if EXTENSIONS.contains(&extension.as_str())
+            if runtime_dictionary_extension(reference).is_some()
                 && !reference
                     .strip_prefix("./assets/")
                     .and_then(|path| asset_key(path).ok())
