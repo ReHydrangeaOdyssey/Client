@@ -6,19 +6,45 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub(in crate::quest) fn receipt(state: &Value, id: &Value) -> Result<Value, &'static str> {
+    Ok(receipt_entry(state, id)?.map_or(Value::Null, |entry| entry.value.clone()))
+}
+
+#[derive(Clone, Copy)]
+struct ReceiptEntry<'a> {
+    key: &'a str,
+    id: u64,
+    value: &'a Value,
+}
+
+fn receipt_entry<'a>(
+    state: &'a Value,
+    id: &Value,
+) -> Result<Option<ReceiptEntry<'a>>, &'static str> {
     let id = positive_safe_u64(id).ok_or("Invalid Gacha operation ID")?;
     let ledger = state["gacha_receipts"]
         .as_object()
         .ok_or("Invalid Gacha receipt ledger")?;
     let key = id.to_string();
-    let Some(receipt) = ledger.get(&key) else {
+    let Some((key, value)) = ledger.get_key_value(&key) else {
         if !issued(state, id)? {
             return Err("Gacha operation was not issued");
         }
-        return Ok(Value::Null);
+        return Ok(None);
     };
-    validate_receipt(&key, receipt)?;
-    Ok(receipt.clone())
+    validate_receipt(key, value)?;
+    Ok(Some(ReceiptEntry { key, id, value }))
+}
+
+pub(super) fn receipt_with_history(
+    state: &Value,
+    id: &Value,
+) -> Result<(Value, Value), &'static str> {
+    let entry = receipt_entry(state, id)?;
+    let history = build_history(state, entry)?;
+    Ok((
+        entry.map_or(Value::Null, |entry| entry.value.clone()),
+        history,
+    ))
 }
 
 pub(super) fn validate_receipt(key: &str, receipt: &Value) -> Result<(u64, u64), &'static str> {
@@ -67,28 +93,37 @@ pub(super) fn valid_table_origin(value: &Value, currency: Currency) -> bool {
 }
 
 pub(in crate::quest) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
-    Ok(visit_receipts(state, |_| {})?
+    Ok(visit_receipts(state, None, |_| {})?
         .cloned()
         .unwrap_or(Value::Null))
 }
 
 pub(in crate::quest) fn history(state: &Value) -> Result<Value, &'static str> {
+    build_history(state, None)
+}
+
+fn build_history(state: &Value, selected: Option<ReceiptEntry<'_>>) -> Result<Value, &'static str> {
     let mut ids = Vec::new();
-    let latest = visit_receipts(state, |id| ids.push(id))?;
+    let latest = visit_receipts(state, selected, |id| ids.push(id))?;
     ids.sort_unstable_by_key(|id| std::cmp::Reverse(*id));
     Ok(json!({"ids":ids,"latest":latest}))
 }
 
-fn visit_receipts(
-    state: &Value,
+fn visit_receipts<'a>(
+    state: &'a Value,
+    selected: Option<ReceiptEntry<'a>>,
     mut visit: impl FnMut(u64),
-) -> Result<Option<&Value>, &'static str> {
+) -> Result<Option<&'a Value>, &'static str> {
     let ledger = state["gacha_receipts"]
         .as_object()
         .ok_or("Invalid Gacha receipt ledger")?;
     let mut latest = None;
     for (key, receipt) in ledger {
-        let (_, id) = validate_receipt(key, receipt)?;
+        let id = if let Some(entry) = selected.filter(|entry| entry.key == key) {
+            entry.id
+        } else {
+            validate_receipt(key, receipt)?.1
+        };
         visit(id);
         if latest.is_none_or(|(latest_id, _)| id > latest_id) {
             latest = Some((id, receipt));
