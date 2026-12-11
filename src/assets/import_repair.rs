@@ -1,7 +1,29 @@
 use crate::serialization::value::{MAX_SAFE_INTEGER, positive_safe_u64 as id};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use super::browser_policy::hash;
+
+pub fn recovery_inventory(plans: &Value) -> Result<Value, &'static str> {
+    let plans = plans.as_array().ok_or("Invalid asset repair records")?;
+    let mut first_by_item = BTreeMap::new();
+    let mut pending = None;
+    let mut conflict = false;
+    for (index, plan) in plans.iter().enumerate() {
+        let scope = id(&plan["scope_import_id"]).ok_or("Invalid repair import ID")?;
+        match first_by_item.entry(scope) {
+            Entry::Vacant(slot) => {
+                slot.insert(index);
+            }
+            Entry::Occupied(_) => conflict = true,
+        }
+        if plan["phase"] != "committed" && pending.replace(index).is_some() {
+            conflict = true;
+        }
+    }
+    let first = first_by_item.into_values().collect::<Vec<_>>();
+    Ok(json!({"first": first, "pending": pending, "conflict": conflict}))
+}
 
 pub fn committed_plan(request: &Value, entries: &Value) -> Result<Value, &'static str> {
     let entries = entries.as_array().ok_or("Missing original repair paths")?;
