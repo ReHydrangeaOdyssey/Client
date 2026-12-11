@@ -20,8 +20,8 @@ pub fn h264_packet(data: &[u8]) -> String {
 }
 
 #[wasm_bindgen]
-pub fn unmask_video(data: &[u8], key: &str) -> Result<Vec<u8>, JsValue> {
-    crate::video::mask::unmask(data, key).map_err(JsValue::from_str)
+pub fn unmask_video(data: Vec<u8>, key: &str) -> Result<Vec<u8>, JsValue> {
+    crate::video::mask::unmask_owned(data, key).map_err(JsValue::from_str)
 }
 
 #[wasm_bindgen]

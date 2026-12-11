@@ -4,13 +4,28 @@ pub(super) fn valid_key_hex(key: &str) -> bool {
 
 // CRI mask derivation follows cridecoder 0.3.6 (MIT); see third-party-licenses.txt.
 pub fn unmask(packet: &[u8], key_hex: &str) -> Result<Vec<u8>, &'static str> {
+    let key = parse_key(key_hex)?;
+    let mut data = packet.to_vec();
+    apply_mask(&mut data, key);
+    Ok(data)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn unmask_owned(mut packet: Vec<u8>, key_hex: &str) -> Result<Vec<u8>, &'static str> {
+    apply_mask(&mut packet, parse_key(key_hex)?);
+    Ok(packet)
+}
+
+fn parse_key(key_hex: &str) -> Result<u64, &'static str> {
     if !valid_key_hex(key_hex) {
         return Err("Invalid USM key representation");
     }
-    let key = u64::from_str_radix(key_hex, 16).map_err(|_| "Invalid USM key representation")?;
-    let mut data = packet.to_vec();
+    u64::from_str_radix(key_hex, 16).map_err(|_| "Invalid USM key representation")
+}
+
+fn apply_mask(data: &mut [u8], key: u64) {
     if data.len() < 0x240 {
-        return Ok(data);
+        return;
     }
     let low = (key & 0xffffffff) as i64;
     let high = (key >> 32) as i64;
@@ -61,5 +76,4 @@ pub fn unmask(packet: &[u8], key_hex: &str) -> Result<Vec<u8>, &'static str> {
         t[lane] ^= i64::from(data[0x140 + i]);
         data[0x40 + i] ^= t[lane] as u8;
     }
-    Ok(data)
 }
