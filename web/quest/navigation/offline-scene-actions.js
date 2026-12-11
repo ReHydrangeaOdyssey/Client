@@ -1,4 +1,18 @@
 import {fail} from "../../shared/io.js";
+import {readQuestRecovery} from "../storage/quest-storage.js";
+
+export function installHomeRewardGate(view, runtime) {
+  const checkEntry = view.checkEntry;
+  view.checkEntry = async (name, signal) => {
+    signal?.throwIfAborted();
+    if (runtime.active?.scene === "home" && !["home", "title", "result_quest"].includes(name)) {
+      const recovery = await readQuestRecovery();
+      if (!recovery.ok) return recovery;
+      if (recovery.value.kind === "reward") return fail("先にクエストの確定報酬を確認してください。");
+    }
+    return checkEntry(name, signal);
+  };
+}
 
 export function createOfflineSceneVisit() {
   let homeVisit = null;

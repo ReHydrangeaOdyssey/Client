@@ -14,7 +14,7 @@ import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
 import {prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
-import {checkGameplayEntry, checkOnlineFormationEntry} from "./scene/gameplay-entry.js";
+import {installGameplayEntry} from "./scene/gameplay-entry.js";
 import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery,
   watchStartupPreparation} from "./data/startup/startup-recovery-ui.js";
 import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
@@ -39,10 +39,9 @@ import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js
 import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
 import {decodeScene} from "./scene/scene-schema.js";
 import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
-import {readQuestRecovery} from "./quest/storage/quest-storage.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
-import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
+import {createOfflineSceneVisit, installHomeRewardGate, installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
@@ -253,10 +252,7 @@ async function start(networkOnly, signal, updateDeadline) {
     signal.throwIfAborted();
   }
   runtime.gameAssets = gameAssets;
-  view.checkEntry = (name, signal) => checkGameplayEntry(name, sceneAssets, gameAssets, runtime.server?.session, signal);
-  const sceneTicketCurrent = view.isCurrent;
-  view.isCurrent = ticket => sceneTicketCurrent(ticket) &&
-    checkOnlineFormationEntry(ticket.name, runtime.server?.session).ok;
+  installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
   runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
     () => runtime.gameAssets.questCatalogRevision);
   const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
@@ -300,16 +296,7 @@ async function start(networkOnly, signal, updateDeadline) {
     return ok(null);
   };
   const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
-  const checkEntry = view.checkEntry;
-  view.checkEntry = async (name, signal) => {
-    signal?.throwIfAborted();
-    if (runtime.active?.scene === "home" && !["home", "title", "result_quest"].includes(name)) {
-      const recovery = await readQuestRecovery();
-      if (!recovery.ok) return recovery;
-      if (recovery.value.kind === "reward") return fail("先にクエストの確定報酬を確認してください。");
-    }
-    return checkEntry(name, signal);
-  };
+  installHomeRewardGate(view, runtime);
   const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
     (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
     checkGameDataRevision,

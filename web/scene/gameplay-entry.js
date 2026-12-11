@@ -14,6 +14,12 @@ export function checkOnlineFormationEntry(name, session) {
   return code ? {...fail(onlineFormationEntryMessages[code]), code} : ok(null);
 }
 
+export function installGameplayEntry(view, sceneAssets, gameAssets, readSession) {
+  view.checkEntry = (name, signal) => checkGameplayEntry(name, sceneAssets, gameAssets, readSession(), signal);
+  const currentTicket = view.isCurrent;
+  view.isCurrent = ticket => currentTicket(ticket) && checkOnlineFormationEntry(ticket.name, readSession()).ok;
+}
+
 export async function checkGameplayEntry(name, sceneAssets, gameAssets, session, signal) {
   signal?.throwIfAborted();
   if (name === "title") return ok(null);
