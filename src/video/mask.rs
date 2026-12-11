@@ -1,3 +1,5 @@
+pub(super) const MIN_MASKED_PACKET_BYTES: usize = 0x240;
+
 pub(super) fn valid_key_hex(key: &str) -> bool {
     key.len() == 16 && key.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
@@ -24,7 +26,7 @@ fn parse_key(key_hex: &str) -> Result<u64, &'static str> {
 }
 
 fn apply_mask(data: &mut [u8], key: u64) {
-    if data.len() < 0x240 {
+    if data.len() < MIN_MASKED_PACKET_BYTES {
         return;
     }
     let low = (key & 0xffffffff) as i64;

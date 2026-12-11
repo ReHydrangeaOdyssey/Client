@@ -34,8 +34,12 @@ test("Rust demux reads metadata and packet extents through Blob adapter", async 
   assert.deepEqual(source.video.metadata, metadata);
   assert.equal(source.videoChannels, 1);
   assert.equal(source.audioChannels, 0);
+  assert.equal(source.firstMaskedPacket, null);
   const p = source.video.packets[0];
   assert.deepEqual(new Uint8Array(await source.blob.slice(p.start,p.end).arrayBuffer()), Uint8Array.of(0x80));
+  const below = chunk("@SFV", 0, new Uint8Array(0x23f));
+  const eligible = chunk("@SFV", 0, new Uint8Array(0x240));
+  assert.equal((await demuxUsm(new Blob([prefix, header, below, packet, eligible, eligible]))).firstMaskedPacket, 2);
   await assert.rejects(demuxUsm(new Blob([prefix, header, packet.slice(0,-1)])), /bounds/);
 });
 

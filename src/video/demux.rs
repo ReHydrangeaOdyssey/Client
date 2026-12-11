@@ -1,4 +1,4 @@
-use super::utf;
+use super::{mask::MIN_MASKED_PACKET_BYTES, utf};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -142,8 +142,14 @@ impl Demux {
         {
             return Err("Invalid USM video dimensions or frame rate");
         }
+        // A short packet is unchanged by the mask, so decoding it cannot verify a key.
+        let first_masked_packet = video
+            .packets
+            .iter()
+            .position(|packet| packet.end - packet.start >= MIN_MASKED_PACKET_BYTES as u64);
         Ok(
-            json!({"video":video,"audio":audio,"ignored":self.ignored,"videoChannels":self.videos.len(),"audioChannels":self.audios.len()}),
+            json!({"video":video,"audio":audio,"ignored":self.ignored,"videoChannels":self.videos.len(),"audioChannels":self.audios.len(),
+                "firstMaskedPacket":first_masked_packet}),
         )
     }
 }

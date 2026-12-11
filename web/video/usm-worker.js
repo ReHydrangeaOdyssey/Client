@@ -6,7 +6,6 @@ import {setRustCore} from "../shared/rust-core.js";
 
 const DECODE_QUEUE_TARGET = 4;
 const MAX_PENDING_FRAMES = 8;
-const MIN_MASKED_PACKET_BYTES = 0x240;
 
 const initialized = wasm.default().then(() => setRustCore(wasm));
 let source=null,decoder=null,config=null,packet=0,pendingFrames=0,pumping=false,ended=false,key=null,generation=0;
@@ -28,13 +27,12 @@ async function open(blob,keyHex) {
   const {frames:initial, avc}=await readPacket(0);
   if(m.mpeg_codec===5){if(!avc.codec||!avc.pps||!avc.key)throw new Error("H264 SPS/PPS/IDR required");config.codec=avc.codec;}
   const supported=await VideoDecoder.isConfigSupported(config);if(!supported.supported)throw new Error("USM video codec unavailable on this browser");config=supported.config;
-  // An unchanged short packet cannot prove a mask key; include the first packet that the mask can affect.
-  const maskedPacket = source.video.packets.findIndex(p => p.end - p.start >= MIN_MASKED_PACKET_BYTES);
-  await verifyVideo(config, initial, Math.max(0, maskedPacket));
+  const maskedPacket = source.firstMaskedPacket;
+  await verifyVideo(config, initial, maskedPacket ?? 0);
   let audio=null;
   if(source.audio?.metadata&&source.audio.packets.length){const a=source.audio;audio={codec:a.metadata.audio_codec,sampleRate:a.metadata.sampling_rate,channels:a.metadata.num_channels,blob:new Blob(a.packets.map(p=>source.blob.slice(p.start,p.end)))};}
   packet=0;pendingFrames=0;ended=false;
-  return {width:m.width,height:m.height,audio,ignored:source.ignored,decrypted:key!==null&&maskedPacket>=0};
+  return {width:m.width,height:m.height,audio,ignored:source.ignored,decrypted:key!==null&&maskedPacket!==null};
 }
 async function verifyVideo(probeConfig, initial, lastProbe) {
   let proof = 0;
