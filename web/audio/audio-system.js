@@ -252,7 +252,7 @@ function pcmNode(context, samples, rate) {
   try {
     const buffer = context.createBuffer(2, pcm.frames(), rate);
     for (let channel = 0; channel < 2; channel++) {
-      buffer.getChannelData(channel).set(pcm.channel(channel));
+      pcm.copy_channel(channel, buffer.getChannelData(channel));
     }
     const node = context.createBufferSource();
     node.buffer = buffer;

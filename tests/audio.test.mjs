@@ -56,6 +56,11 @@ test("WASM PCM channels cross the typed-array boundary in stereo order", () => {
   try {
     assert.deepEqual([...pcm.channel(0)],[1,3]);
     assert.deepEqual([...pcm.channel(1)],[2,4]);
+    const samples = new Float32Array(4);
+    pcm.copy_channel(0, samples.subarray(0, 2));
+    pcm.copy_channel(1, samples.subarray(2));
+    assert.deepEqual([...samples], [1,3,2,4]);
+    assert.throws(() => pcm.copy_channel(0, samples), /Invalid audio channel length/);
   } finally {pcm.free();}
 });
 

@@ -83,6 +83,22 @@ impl StereoPcm {
             .cloned()
             .ok_or_else(|| JsValue::from_str("Invalid audio channel"))
     }
+
+    pub fn copy_channel(
+        &self,
+        index: usize,
+        destination: &js_sys::Float32Array,
+    ) -> Result<(), JsValue> {
+        let samples = self
+            .0
+            .get(index)
+            .ok_or_else(|| JsValue::from_str("Invalid audio channel"))?;
+        if destination.length() as usize != samples.len() {
+            return Err(JsValue::from_str("Invalid audio channel length"));
+        }
+        destination.copy_from(samples);
+        Ok(())
+    }
 }
 #[wasm_bindgen]
 pub struct AudioClock(crate::audio::pcm::Clock);
