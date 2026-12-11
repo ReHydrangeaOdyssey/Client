@@ -56,6 +56,34 @@ pub fn batch_stopped(record: &Value, batch: &Value, paths: &Value) -> Result<Val
     ))
 }
 
+pub fn interrupted_epoch(record: &Value) -> Result<Value, &'static str> {
+    let tickets = validated_tickets(record)?;
+    if record["state"] != "recovering" && tickets.iter().any(|ticket| ticket["state"] == "issued") {
+        return Ok(record["writer_epoch"].clone());
+    }
+    Ok(Value::Null)
+}
+
+pub fn begin_recovery(
+    record: &Value,
+    interrupted: &Value,
+    epoch: &Value,
+) -> Result<Value, &'static str> {
+    validate_record(record)?;
+    let previous = id(&record["writer_epoch"]).ok_or("Invalid asset writer state")?;
+    if id(interrupted) != Some(previous)
+        || epoch.as_f64().is_some_and(|epoch| epoch <= previous as f64)
+    {
+        return Ok(Value::Null);
+    }
+    // A writer may have drained its ticket after the interrupted epoch was observed.
+    let mut updated = record.clone();
+    updated["writer_epoch"] = epoch.clone();
+    updated["state"] = Value::from("recovering");
+    validate_record(&updated)?;
+    Ok(updated)
+}
+
 fn covers_path(ticket: &Value, path: &Value) -> bool {
     ticket["paths"]
         .as_array()

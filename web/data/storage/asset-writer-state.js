@@ -37,16 +37,17 @@ export function verifyBatchWriterStopped(batch, paths) {
 export async function beginAssetWriterRecovery() {
   const interrupted = await assetWriterTransaction((owner, fresh) => {
     if (owner === undefined && fresh) return {answer: null};
-    const state = validate(owner);
-    const issued = state.tickets.some(ticket => ticket.state === "issued");
-    return {answer: issued && state.state !== "recovering" ? state.writer_epoch : null};
+    const result = assetPolicy("interruptedAssetWriterEpoch", owner);
+    if (!result.ok) throw unconfirmed(result.error);
+    return {answer: result.value};
   });
   if (interrupted === null) return;
   const epoch = await allocateLocalId("operation_id");
   await assetWriterTransaction(owner => {
-    const state = validate(owner);
-    if (state.writer_epoch !== interrupted || epoch <= interrupted) throw unconfirmed();
-    return {owner: validate({...state, writer_epoch: epoch, state: "recovering"})};
+    const result = assetPolicy("recoverAssetWriter", owner, interrupted, epoch);
+    if (!result.ok) throw unconfirmed(result.error);
+    if (result.value === null) throw unconfirmed();
+    return {owner: result.value};
   }, true);
 }
 
