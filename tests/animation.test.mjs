@@ -52,9 +52,9 @@ const parse = value => parseExportJson(new TextEncoder().encode(JSON.stringify(v
 test("Rust animation assets select unique frames and apply pivot and UV corrections", async () => {
   const deps = new AnimationDependencies("./assets/test.ExportJson",{});
   const image = {width:100,height:40};
-  deps.atlases.set("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
+  deps.registerAtlas("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
   assert.equal(await deps.sprite("hero"),image);
-  deps.atlases.set("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
+  deps.registerAtlas("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
   await assert.rejects(deps.sprite("hero"),/Ambiguous animation sprite/);
   const result = JSON.parse(core.animation_assets("geometry",JSON.stringify([[1,0,0,1,10,20],100,40,0,1,0.25])));
   assert.equal(result.ok,true);

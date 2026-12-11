@@ -37,6 +37,26 @@ pub fn animation_assets(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+#[derive(Default)]
+pub struct AnimationSpriteCore(crate::presentation::animation_assets::AnimationSpriteIndex);
+
+#[wasm_bindgen]
+impl AnimationSpriteCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn add_atlas(&mut self, path: &str, frames: Vec<String>) {
+        self.0.add_atlas(path, frames);
+    }
+
+    pub fn select(&self, name: &str, scope: Option<String>) -> String {
+        crate::serialization::value::response(self.0.select(name, scope.as_deref()))
+    }
+}
+
+#[wasm_bindgen]
 pub struct QuestPresentationCore(crate::presentation::quest::QuestPresentation);
 
 #[wasm_bindgen]

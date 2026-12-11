@@ -5,12 +5,17 @@ import {assetPolicy, decodeAssetBytes, digest} from "../shared/io.js";
 import {rustCore} from "../shared/rust-core.js";
 
 function plan(method,...args) {
-  const result=JSON.parse(rustCore().animation_assets(method,JSON.stringify(args)));
+  return readPlan(rustCore().animation_assets(method,JSON.stringify(args)));
+}
+function readPlan(response) {
+  const result=JSON.parse(response);
   if(!result.ok)throw new Error(result.error);
   return result.value;
 }
 export class AnimationDependencies {
-  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.atlases=new Map();this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
+  #atlases = new Map();
+  #spriteIndex;
+  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
     for (const ext of ["plist","png","jpg"]) {
       this.signal?.throwIfAborted();
@@ -24,13 +29,23 @@ export class AnimationDependencies {
   }
   async atlas(path) {
     this.signal?.throwIfAborted();
-    if(this.atlases.has(path))return;
+    if(this.#atlases.has(path))return;
     const loader = this.inspect ? inspectPlistAtlas : loadPlistAtlas;
     let atlas;
     try { atlas = await loader({plist:path},this.assets,this.signal); }
     catch (error) { throw Object.assign(error, {assetPath:error.assetPath ?? path}); }
-    this.atlases.set(path,atlas);
-    this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
+    if (this.registerAtlas(path, atlas)) {
+      this.structureAtlases.push(new Uint8Array(atlas.structureBytes));
+    } else {
+      atlas.dispose?.();
+    }
+  }
+  registerAtlas(path, atlas) {
+    if (this.#atlases.has(path)) return false;
+    this.#spriteIndex ??= new (rustCore().AnimationSpriteCore)();
+    this.#spriteIndex.add_atlas(path, [...atlas.frames.keys()]);
+    this.#atlases.set(path,atlas);
+    return true;
   }
   async sprite(name,plist=null) {
     this.signal?.throwIfAborted();
@@ -38,12 +53,13 @@ export class AnimationDependencies {
     const scope=plist?this.resolve(plist):null;if(plist&&!scope)throw new Error("Unresolved display atlas");
     if(scope)await this.atlas(scope);
     this.signal?.throwIfAborted();
-    const selected=plan("sprite",name,scope,[...this.atlases].map(([path,atlas])=>({path,frames:[...atlas.frames.keys()]})));
+    this.#spriteIndex ??= new (rustCore().AnimationSpriteCore)();
+    const selected=readPlan(this.#spriteIndex.select(name,scope ?? undefined));
     if (selected.atlas) {
       if (this.inspect) return;
       const {path, frame} = selected.atlas;
       const key = path + "#" + frame;
-      if (!this.images.has(key)) this.images.set(key, await this.atlases.get(path).sprite(frame));
+      if (!this.images.has(key)) this.images.set(key, await this.#atlases.get(path).sprite(frame));
       return this.images.get(key);
     }
     for (const candidate of selected.candidates) {
@@ -62,7 +78,14 @@ export class AnimationDependencies {
     catch (error) { throw Object.assign(error, {assetPath:file}); }
     this.checked.add(file);
   }
-  dispose(){for(const atlas of this.atlases.values())atlas.dispose?.();for(const image of this.images.values())image.close();this.atlases.clear();this.images.clear();}
+  dispose(){
+    this.#spriteIndex?.free();
+    this.#spriteIndex = undefined;
+    for(const atlas of this.#atlases.values())atlas.dispose?.();
+    for(const image of this.images.values())image.close();
+    this.#atlases.clear();
+    this.images.clear();
+  }
 }
 function geometryInput(matrix, image, px, py, fraction = 1) {
   return [matrix, image.width, image.height, px, py, fraction];

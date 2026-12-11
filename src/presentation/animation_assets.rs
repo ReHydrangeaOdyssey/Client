@@ -1,6 +1,8 @@
 use super::Outcome;
 use crate::serialization::value::number;
 use serde_json::{Value, json};
+#[cfg(target_arch = "wasm32")]
+use std::collections::{HashMap, HashSet};
 
 fn stem(path: &str) -> String {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -155,13 +157,59 @@ fn sprite(a: &Value) -> Outcome {
             }
         }
     }
-    if found.len() > 1 {
-        return Err("Ambiguous animation sprite");
+    select_sprite(name, !a[1].is_null(), found.into_iter())
+}
+
+#[derive(Default)]
+#[cfg(target_arch = "wasm32")]
+pub(crate) struct AnimationSpriteIndex {
+    frames: HashMap<String, Vec<(String, String)>>,
+    invalid_atlases: HashSet<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl AnimationSpriteIndex {
+    pub(crate) fn add_atlas(&mut self, path: &str, frames: Vec<String>) {
+        if frames.iter().any(String::is_empty) {
+            self.invalid_atlases.insert(path.to_owned());
+            return;
+        }
+        for frame in frames {
+            self.frames
+                .entry(stem(&frame))
+                .or_default()
+                .push((path.to_owned(), frame));
+        }
     }
-    if let Some(frame) = found.pop() {
+
+    pub(crate) fn select(&self, name: &str, scope: Option<&str>) -> Outcome {
+        if name.is_empty() {
+            return Err("Missing display image");
+        }
+        if scope.map_or(!self.invalid_atlases.is_empty(), |path| {
+            self.invalid_atlases.contains(path)
+        }) {
+            return Err("Invalid animation dependency");
+        }
+        let matches = self
+            .frames
+            .get(&stem(name))
+            .into_iter()
+            .flatten()
+            .filter(|(path, _)| scope.is_none_or(|scope| path == scope))
+            .map(|(path, frame)| json!({"path":path,"frame":frame}));
+        select_sprite(name, scope.is_some(), matches)
+    }
+}
+
+fn select_sprite(name: &str, scoped: bool, mut matches: impl Iterator<Item = Value>) -> Outcome {
+    if let Some(frame) = matches.next() {
+        if matches.next().is_some() {
+            return Err("Ambiguous animation sprite");
+        }
         return Ok(json!({"atlas":frame}));
     }
-    if !a[1].is_null() {
+    if scoped {
         return Err("Display missing from specified atlas");
     }
     let candidates = if name.ends_with(".png") || name.ends_with(".jpg") {
