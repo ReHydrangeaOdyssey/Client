@@ -45,7 +45,11 @@ fn atlas_plan(
     })
 }
 
-fn atlas_buffers(mut plan: crate::serialization::value::Outcome) -> js_sys::Array {
+fn atlas_buffers(plan: crate::serialization::value::Outcome) -> js_sys::Array {
+    let mut plan = plan.and_then(|mut atlas| {
+        atlas["extent"] = crate::assets::image_source::atlas_extent(&atlas["frames"])?;
+        Ok(atlas)
+    });
     let embedded = plan.as_mut().ok().and_then(|atlas| {
         let field = atlas["texture"].get_mut("embedded")?;
         let bytes: Vec<u8> = field

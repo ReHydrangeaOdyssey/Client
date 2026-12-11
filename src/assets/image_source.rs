@@ -17,20 +17,22 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "atlas" => atlas_texture(&a[0], &a[1]),
         "external" => external_texture(&a[0], &a[1]),
         "bounds" => {
-            let number = |v: &Value| {
-                v.as_f64()
-                    .filter(|v| v.is_finite())
-                    .ok_or("Invalid atlas bounds")
-            };
-            let width = number(&a[1])?;
-            let height = number(&a[2])?;
+            let width = bound_number(&a[1])?;
+            let height = bound_number(&a[2])?;
             for g in a[0].as_array().ok_or("Invalid atlas bounds")? {
-                // Crop end coordinates = crop origin + stored extent on each axis.
-                if number(&g["x"])? + number(&g["sw"])? > width
-                    || number(&g["y"])? + number(&g["sh"])? > height
-                {
+                if crop_end(g, "x", "sw")? > width || crop_end(g, "y", "sh")? > height {
                     return Err("Atlas crop exceeds image");
                 }
+            }
+            Ok(Value::Null)
+        }
+        "check_extent" => {
+            let width = bound_number(&a[1])?;
+            let height = bound_number(&a[2])?;
+            // A non-finite crop edge exceeds every finite image dimension.
+            if a[0].is_null() || bound_number(&a[0][0])? > width || bound_number(&a[0][1])? > height
+            {
+                return Err("Atlas crop exceeds image");
             }
             Ok(Value::Null)
         }
@@ -47,6 +49,33 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         _ => Err("Unknown image source operation"),
     }
+}
+
+fn bound_number(value: &Value) -> Result<f64, &'static str> {
+    value
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .ok_or("Invalid atlas bounds")
+}
+
+fn crop_end(frame: &Value, origin: &str, extent: &str) -> Result<f64, &'static str> {
+    // Crop end coordinate = crop origin + stored extent.
+    Ok(bound_number(&frame[origin])? + bound_number(&frame[extent])?)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn atlas_extent(frames: &Value) -> Result<Value, &'static str> {
+    let mut right = 0.0_f64;
+    let mut bottom = 0.0_f64;
+    for entry in frames.as_array().ok_or("Invalid atlas bounds")? {
+        right = right.max(crop_end(&entry[1], "x", "sw")?);
+        bottom = bottom.max(crop_end(&entry[1], "y", "sh")?);
+    }
+    Ok(if right.is_finite() && bottom.is_finite() {
+        json!([right, bottom])
+    } else {
+        Value::Null
+    })
 }
 
 pub(crate) fn atlas_texture(plist: &Value, source: &Value) -> Result<Value, &'static str> {
