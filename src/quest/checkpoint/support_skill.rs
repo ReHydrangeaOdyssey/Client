@@ -50,7 +50,8 @@ pub struct SupportSkillUpdate {
     pub instance_id: u32,
     pub previous_hp: f32,
     pub hp: f32,
-    pub max_hp: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_hp: Option<f32>,
     pub statuses: Vec<u8>,
 }
 
@@ -216,7 +217,7 @@ impl RestoredWave {
                     instance_id: after.instance_id,
                     previous_hp: before.hp,
                     hp: actor.hp.current_hp,
-                    max_hp: actor.hp.max_hp,
+                    max_hp: (before.max_hp != actor.hp.max_hp).then_some(actor.hp.max_hp),
                     statuses: statuses().collect(),
                 })
             })
