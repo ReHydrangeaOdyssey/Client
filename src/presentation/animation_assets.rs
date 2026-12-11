@@ -88,6 +88,12 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             )
         }
         "geometry" => geometry(a),
+        "geometryBatch" => {
+            let batch = a[0].as_array().ok_or("Invalid animation geometry")?;
+            Ok(json!(
+                batch.iter().map(geometry).collect::<Result<Vec<_>, _>>()?
+            ))
+        }
         "displayModelCompatibility" => super::model_fingerprint::check_compatibility(&a[0], &a[1]),
         "armature" => {
             let candidates: Vec<_> = a[0]

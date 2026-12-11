@@ -64,8 +64,8 @@ export class AnimationDependencies {
   }
   dispose(){for(const atlas of this.atlases.values())atlas.dispose?.();for(const image of this.images.values())image.close();this.atlases.clear();this.images.clear();}
 }
-function geometry(matrix,image,px,py,fraction=1) {
-  return plan("geometry",matrix,image.width,image.height,px,py,fraction);
+function geometryInput(matrix, image, px, py, fraction = 1) {
+  return [matrix, image.width, image.height, px, py, fraction];
 }
 async function loadArmatureImages(model,deps) {
   // Validate all images in the set before publishing any part of it.
@@ -100,7 +100,11 @@ function armatureMovement(armature,key) {
   const evaluate=elapsed=>{
     prepared ??= prepareArmaturePose(armature, movement);
     const result=prepared.evaluate(elapsed);
-    return {finished:result.finished,loopCompleted:result.loopCompleted,nodes:result.draw.map(d=>({image:d.display.image,...geometry(d.matrix,d.display.image,d.display.pX,d.display.pY),tint:d.tint,blend:d.blend,interactive:false}))};
+    const geometry = result.draw.length ? plan("geometryBatch", result.draw.map(d =>
+      geometryInput(d.matrix, d.display.image, d.display.pX, d.display.pY))) : [];
+    const nodes = result.draw.map((d, index) => ({image:d.display.image, ...geometry[index],
+      tint:d.tint, blend:d.blend, interactive:false}));
+    return {finished:result.finished, loopCompleted:result.loopCompleted, nodes};
   };
   evaluate.dispose = () => prepared?.dispose();
   evaluate.hitTiming=()=>hitTiming(armature);
@@ -114,10 +118,11 @@ async function widgetRuntime(root,key,deps) {
   const pose = prepareWidgetPose(model, action);
   const evaluate = elapsed=>{
     const result=pose.evaluate(elapsed);
-    return {finished:result.finished,nodes:result.draw.map(d=>{
-      const image=d.node.sprite;
-      return {image,...geometry(d.matrix,image,d.node.ax,d.node.ay,d.fraction),tint:d.tint,interactive:false};
-    })};
+    const geometry = result.draw.length ? plan("geometryBatch", result.draw.map(d =>
+      geometryInput(d.matrix, d.node.sprite, d.node.ax, d.node.ay, d.fraction))) : [];
+    const nodes = result.draw.map((d, index) => ({image:d.node.sprite, ...geometry[index],
+      tint:d.tint, interactive:false}));
+    return {finished:result.finished, nodes};
   };
   evaluate.dispose = pose.dispose;
   return evaluate;
