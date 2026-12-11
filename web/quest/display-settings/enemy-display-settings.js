@@ -1,10 +1,12 @@
-import {guardedWrite, QUEST_IDLE_ASSET_WRITE_LOCKS} from "../../data/storage/offline-store.js";
-import {readSettingText, writeValidatedSetting} from "../../data/storage/settings-file.js";
+import {readSettingText} from "../../data/storage/settings-file.js";
+import {updateDisplaySelection} from "./display-selection-file.js";
 import {rustCore} from "../../shared/rust-core.js";
 
 const FILE = "enemy_display_selections.json";
 const TEMPORARY = "enemy_display_selections.pending.json";
 const EMPTY = '{"schema_version":1,"selections":[]}';
+
+const selectionsFile = {file:FILE, temporary:TEMPORARY, empty:EMPTY, validate:checked};
 
 function checked(text) {
   const result = JSON.parse(rustCore().enemy_display_selections(text));
@@ -28,14 +30,7 @@ export function removeEnemyDisplaySelection(gameAssets, key, generation, current
   return update(gameAssets, selected ?? key, generation, true, current);
 }
 
-function update(gameAssets, selection, generation, remove, stillCurrent = () => true) {
-  return guardedWrite(generation, async () => {
-    const current = await readSettingText(FILE) ?? EMPTY;
-    if (!stillCurrent()) throw new Error("表示設定の画面が変わりました。");
-    const result = remove ? gameAssets.removeEnemyDisplay(current, selection) : gameAssets.updateEnemyDisplay(current, selection);
-    if (!result.ok) throw new Error(result.error);
-    const text = JSON.stringify(result.value);
-    await writeValidatedSetting(FILE, TEMPORARY, text, checked, stillCurrent);
-    return result;
-  }, QUEST_IDLE_ASSET_WRITE_LOCKS);
+function update(gameAssets, selection, generation, remove, current) {
+  return updateDisplaySelection(selectionsFile, generation, saved => remove
+    ? gameAssets.removeEnemyDisplay(saved, selection) : gameAssets.updateEnemyDisplay(saved, selection), current);
 }
