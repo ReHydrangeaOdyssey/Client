@@ -1,7 +1,8 @@
 import {captureAdmissionAssets} from "./assets/admission.js";
+import {readPhysicalSceneAsset, readSceneFile} from "./assets/file-source.js";
 import {decodeAnimation} from "../graphics/animation-assets.js";
 import {decodePlistSprite} from "../graphics/plist-sprite.js";
-import {assetPathKeys, assetPolicy, digest, opfsDirectory} from "../shared/io.js";
+import {assetPathKeys, assetPolicy, digest} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";
 import {verifyStoredAsset} from "../data/storage/asset-verification.js";
@@ -55,19 +56,7 @@ export class SceneAssets {
     return this.#publishedDictionaryPaths.entries();
   }
   async readFile(parts) {
-    if(this.localAssetSource) {
-      if(parts[0]!=="assets"||!rustCore().local_asset_path(parts.slice(1).join('/')))
-        throw new Error("Invalid local asset path");
-      const path="./__local_assets/"+parts.slice(1).map(encodeURIComponent).join('/');
-      const response=await fetch(path,{cache:"no-store"});
-      if(!response.ok) {
-        const error=new Error("サブモジュール素材を取得できません: "+parts.join('/')+" (HTTP "+response.status+")");
-        error.name=response.status===404?"NotFoundError":"AssetFetchError";throw error;
-      }
-      return response.blob();
-    }
-    const directory=await opfsDirectory(parts.slice(0,-1));
-    return (await directory.getFileHandle(parts.at(-1))).getFile();
+    return readSceneFile(parts, this.localAssetSource);
   }
   async paths(extension, optional = false) {
     extension = extension.toLowerCase();
@@ -213,7 +202,7 @@ export class SceneAssets {
       isRevisionCurrent:() => revision === this.#localChangeRevision,
       isUseCurrent:(key, use) => this.#validation.get(key)?.state === "usable" &&
         use.generation === this.dictionaryGenerationId && this.#contentHashes.get(use.path) === use.content,
-      readPhysicalAsset:path => this.#readPhysicalAsset("./assets/" + path, path),
+      readPhysicalAsset:path => readPhysicalSceneAsset(this, "./assets/" + path, path),
       forget:() => this.#admissionAssets.delete(signal),
     });
     this.#admissionAssets.set(signal, tracked);
@@ -262,7 +251,7 @@ export class SceneAssets {
         if (!asset.blob.size) throw new Error("Empty asset: " + file);
         return {...asset, path};
       }
-      const blob = await this.#readPhysicalAsset(file, path);
+      const blob = await readPhysicalSceneAsset(this, file, path);
       signal?.throwIfAborted();
       let hash = this.localAssetSource ? null : await verifyStoredAsset("./assets/" + path, blob, signal);
       const tracked = this.#admissionAssets.get(signal);
@@ -306,21 +295,6 @@ export class SceneAssets {
       canonicalPathIndexes.set(paths, index);
     }
     return index;
-  }
-  async #readPhysicalAsset(file, path) {
-    let blob;
-    try{blob=await this.readFile(["assets",...path.split('/')]);}
-    catch(error){
-      if(this.localAssetSource)throw error;
-      if(error.name==="NotFoundError") {
-        const assetPath = "./assets/" + path;
-        throw Object.assign(new Error("端末に保存された素材が見つかりません: " + assetPath, {cause:error}),
-          {supportCode:"ASSET_LOCAL_MISSING", assetPath});
-      }
-      throw new Error("素材を読み込めません: "+file+"（"+error.name+": "+error.message+"）");
-    }
-    if(!blob.size)throw new Error("Empty asset: "+file);
-    return blob;
   }
   async bytes(file, {signal} = {}) {
     const {blob, hash, path} = await this.#resolveFile(file, signal);
