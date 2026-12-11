@@ -44,7 +44,8 @@ pub(super) fn valid_asset_basename(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(stem, _)| {
         !stem.is_empty()
             && stem.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'(' | b')' | b' ')
+                byte.is_ascii_alphanumeric()
+                    || matches!(byte, b'_' | b'-' | b'(' | b')' | b' ' | b'.')
             })
     })
 }

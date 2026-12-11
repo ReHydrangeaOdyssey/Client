@@ -306,6 +306,8 @@ class AssetRouting(unittest.TestCase):
         raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
         self.assertIn(" A  B .PLIST", managed.validate_dictionary_names(
             raw_plist, "plist/assets_dict.json", build.unique_object))
+        self.assertIn("Chart.min.js", managed.validate_dictionary_names(
+            b'{"Chart.min.js":{}}', "js/assets_dict.json", build.unique_object))
         for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
             with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
                 managed.validate_dictionary_names(json.dumps({name: {}}).encode(),

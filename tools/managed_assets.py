@@ -213,7 +213,7 @@ def validate_dictionary_names(raw, path, unique_object):
     if not isinstance(entries, dict):
         raise ValueError("Invalid dictionary object: " + path)
     for name in entries:
-        if not re.fullmatch(r"[A-Za-z0-9_()\x20\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
+        if not re.fullmatch(r"[A-Za-z0-9_().\x20\-]+\." + extension, name, re.IGNORECASE | re.ASCII):
             raise ValueError(
                 f"[ASSET_DICTIONARY_FILENAME_INVALID] 素材辞書に、現在の仕様で使えないファイル名があります。\n"
                 f"辞書: {path}\nファイル名: {name}\n"
