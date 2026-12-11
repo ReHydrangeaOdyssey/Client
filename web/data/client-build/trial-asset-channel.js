@@ -2,7 +2,9 @@ import {SceneAssets} from "../../scene/scene-assets.js";
 
 const dictionaryExtensions = new Set(["png", "jpg", "hca", "usm", "plist", "exportjson"]);
 
-export function serveTrialAssets(port, source) {
+export function serveTrialAssets(port, source, release = () => {}) {
+  let closed = false;
+  let reading = 0;
   const operations = {
     async paths(extension) {
       if (!dictionaryExtensions.has(extension)) throw new Error("Unsupported trial dictionary extension");
@@ -12,21 +14,31 @@ export function serveTrialAssets(port, source) {
     bytes:path => source.bytes(path),
   };
   port.onmessage = async ({data}) => {
-    if (!Number.isSafeInteger(data?.id) || data.id < 1) return;
+    if (closed || !Number.isSafeInteger(data?.id) || data.id < 1) return;
     if (typeof data.method !== "string" || !Object.hasOwn(operations, data.method) || typeof data.argument !== "string") {
       port.postMessage({id:data.id, ok:false, name:"TypeError", message:"Unsupported trial asset request"});
       return;
     }
+    reading++;
     try {
       const value = await operations[data.method](data.argument);
+      if (closed) return;
       const transfers = data.method === "bytes" ? [value.bytes] : [];
       port.postMessage({id:data.id, ok:true, value}, transfers);
     } catch (error) {
-      port.postMessage({id:data.id, ok:false, name:error.name, message:error.message,
+      if (!closed) port.postMessage({id:data.id, ok:false, name:error.name, message:error.message,
         supportCode:error.supportCode, assetPath:error.assetPath, causeName:error.cause?.name});
+    } finally {
+      reading--;
+      if (closed && reading === 0) release();
     }
   };
-  return () => port.close();
+  return () => {
+    if (closed) return;
+    closed = true;
+    port.close();
+    if (reading === 0) release();
+  };
 }
 
 export function connectTrialAssets(port) {
@@ -68,6 +80,6 @@ export function connectTrialAssets(port) {
 export async function openTrialAssets(dictionary) {
   const source = await new SceneAssets().forDictionaryGeneration(dictionary);
   const {port1, port2} = new MessageChannel();
-  const stop = serveTrialAssets(port1, source);
+  const stop = serveTrialAssets(port1, source, () => source.invalidateDictionaries());
   return {port:port2, close:stop};
 }

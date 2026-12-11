@@ -380,20 +380,38 @@ test("published Client entry points resolve static dependencies without retired 
 test("trial rendering can request verified asset bytes but has no write operation", async () => {
   const {port1, port2} = new MessageChannel();
   const client = connectTrialAssets(port2);
+  const pending = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  let releaseCount = 0;
   const stop = serveTrialAssets(port1, {
     paths:async () => new Set(["ui/test.png"]),
+    file:async () => {
+      reading.resolve();
+      return pending.promise;
+    },
     bytes:async path => {
       assert.equal(path, "./assets/ui/test.png");
       return {bytes:new Uint8Array([9, 8, 7]).buffer, hash:"verified", extension:"png"};
     },
-  });
+  }, () => { releaseCount++; released.resolve(); });
   try {
     assert.deepEqual(await client.request("paths", "png"), ["ui/test.png"]);
     const resource = await client.request("bytes", "./assets/ui/test.png");
     assert.deepEqual([...new Uint8Array(resource.bytes)], [9, 8, 7]);
     assert.equal(resource.hash, "verified");
     await assert.rejects(client.request("writeFile", "./assets/ui/test.png"), /Unsupported trial asset request/);
-  } finally { client.close(); stop(); }
+    const request = assert.rejects(client.request("file", "./assets/ui/test.png"), /channel closed/);
+    await reading.promise;
+    stop();
+    assert.equal(releaseCount, 0);
+    client.close();
+    await request;
+    pending.resolve(new Blob());
+    await released.promise;
+    stop();
+    assert.equal(releaseCount, 1);
+  } finally { client.close(); stop(); pending.resolve(new Blob()); }
   await assert.rejects(client.request("paths", "png"), /channel closed/);
 });
 
