@@ -57,6 +57,29 @@ fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_va
             "./assets/ui/title.png"
         ])
     );
+    assert_eq!(
+        dispatch(
+            "sceneRuntimeDictionaryPaths",
+            &json!([scene.to_string(), "title"])
+        )
+        .unwrap(),
+        json!([
+            ["./assets/audio/theme.hca", "hca", "audio/theme.hca"],
+            [
+                "./assets/effects/spark.ExportJson",
+                "exportjson",
+                "effects/spark.exportjson"
+            ],
+            [
+                "./assets/effects/spark.plist",
+                "plist",
+                "effects/spark.plist"
+            ],
+            ["./assets/ui/brand.plist", "plist", "ui/brand.plist"],
+            ["./assets/ui/nested.png", "png", "ui/nested.png"],
+            ["./assets/ui/title.png", "png", "ui/title.png"]
+        ])
+    );
 }
 
 #[test]

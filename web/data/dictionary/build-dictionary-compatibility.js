@@ -19,8 +19,8 @@ function incompatible(path, diagnostic) {
 async function checkScene(bytes, name, candidate, previous) {
   const paths = assetPolicy("sceneRuntimeDictionaryPaths", decoder.decode(bytes), name);
   if (!paths.ok) return incompatible(`assets/scene/${name}.json`, paths.error);
-  for (const [path, extension] of paths.value) {
-    if (!path.startsWith("./assets/") || !await candidate.canonicalAssetPath(path.slice(9), extension))
+  for (const [path, extension, key] of paths.value) {
+    if (!path.startsWith("./assets/") || !await candidate.hasCanonicalAssetKey(key, extension))
       return incompatible(path, "dictionary_scene_path_unavailable");
   }
   if (previous) {

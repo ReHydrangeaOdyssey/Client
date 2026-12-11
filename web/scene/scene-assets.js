@@ -328,6 +328,15 @@ export class SceneAssets {
     }
   }
   async canonicalAssetPath(requested, extension, optional = false) {
+    const index = await this.#canonicalPathIndex(extension, optional);
+    return index.get(pathKey(requested));
+  }
+  async hasCanonicalAssetKey(key, extension) {
+    const index = await this.#canonicalPathIndex(extension, false);
+    if (key === null) throw new Error("Invalid asset path");
+    return index.has(key);
+  }
+  async #canonicalPathIndex(extension, optional) {
     const paths = await this.paths(extension, optional);
     let index = canonicalPathIndexes.get(paths);
     if (!index) {
@@ -341,7 +350,7 @@ export class SceneAssets {
       }
       canonicalPathIndexes.set(paths, index);
     }
-    return index.get(pathKey(requested));
+    return index;
   }
   async #readPhysicalAsset(file, path) {
     let blob;

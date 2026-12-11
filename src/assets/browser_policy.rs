@@ -125,7 +125,13 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                     paths
                         .into_iter()
                         .filter_map(|path| {
-                            runtime_dictionary_extension(path).map(|extension| (path, extension))
+                            runtime_dictionary_extension(path).map(|extension| {
+                                let key = path
+                                    .strip_prefix("./assets/")
+                                    .filter(|path| safe_asset(path))
+                                    .map(asset_path_key);
+                                (path, extension, key)
+                            })
                         })
                         .collect::<Vec<_>>()
                 ))
