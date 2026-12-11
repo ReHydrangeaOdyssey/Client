@@ -19,9 +19,16 @@ export function parsePlist(bytes) {
     : rustCore().parse_xml_plist_tree(input.xml));
 }
 
-export function parsePlistAtlas(bytes, source) {
+export function parsePlistAtlas(bytes, source, {typedImage = false} = {}) {
   const input = plistInput(bytes);
   const argument = JSON.stringify(source);
+  if (typedImage) {
+    const [metadata, image] = input.binary ? rustCore().read_binary_plist_atlas(input.binary, argument)
+      : rustCore().read_xml_plist_atlas(input.xml, argument);
+    const atlas = decoded(metadata);
+    if (image !== undefined) atlas.texture.embedded = image;
+    return atlas;
+  }
   return decoded(input.binary ? rustCore().plan_binary_plist_atlas(input.binary, argument)
     : rustCore().plan_xml_plist_atlas(input.xml, argument));
 }

@@ -34,8 +34,8 @@ async function restore(image,g) {
   else context.drawImage(image,x,y,sw,sh,ox,oy,tw,th);
   return createImageBitmap(canvas,{premultiplyAlpha:"none"});
 }
-async function readAtlas(source, assets, {bytes}) {
-  const parsed = parsePlistAtlas(bytes, source);
+async function readAtlas(source, assets, {bytes}, options) {
+  const parsed = parsePlistAtlas(bytes, source, options);
   return {frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
@@ -62,7 +62,7 @@ export async function loadPlistAtlas(source,assets,signal) {
 }
 
 async function prepareAtlas(source, assets, signal, loaded) {
-  const {frames, structureBytes, texture} = await readAtlas(source, assets, loaded);
+  const {frames, structureBytes, texture} = await readAtlas(source, assets, loaded, {typedImage:true});
   signal?.throwIfAborted();
   const image = texture.file ? await assets.image(texture, {signal}) : await embeddedImage(texture.embedded);
   try{
