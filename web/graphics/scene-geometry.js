@@ -6,6 +6,15 @@ export function renderGeometry(method, ...args) {
   return result.value;
 }
 
+export function renderDrawGeometry(...args) {
+  const plan = rustCore().render_draw_geometry(JSON.stringify(args));
+  if (!plan) return null;
+  const [metadata, vertices] = plan;
+  const [scissor, patches] = JSON.parse(metadata);
+  return {scissor, patches:patches.map(([tiled, uv], index) =>
+    ({tiled, uv, vertices:vertices[index]}))};
+}
+
 function geometry(method, args) {
   const result = JSON.parse(rustCore().scene_geometry(method, JSON.stringify(args)));
   if (!result.ok) throw new Error(result.error);

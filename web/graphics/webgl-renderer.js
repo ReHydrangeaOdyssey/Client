@@ -1,4 +1,4 @@
-import {viewport, renderGeometry} from "./scene-geometry.js";
+import {viewport, renderDrawGeometry, renderGeometry} from "./scene-geometry.js";
 
 const VERTEX=`#version 300 es
 in vec2 position; in vec2 uv; out vec2 texcoord;
@@ -121,7 +121,7 @@ export class WebGLRenderer {
   }
   drawNode(node) {
     const gl=this.gl;
-    const plan=renderGeometry("draw", {matrix:node.matrix,geometry:node.geometry,clip:node.clip},
+    const plan=renderDrawGeometry({matrix:node.matrix,geometry:node.geometry,clip:node.clip},
       this.view,{width:this.rect.width,height:this.rect.height},{width:this.canvas.width,height:this.canvas.height});
     if(!plan)return;
     gl.enable(gl.SCISSOR_TEST);gl.scissor(...plan.scissor);
@@ -131,7 +131,7 @@ export class WebGLRenderer {
     for(const patch of plan.patches){
       gl.uniform1i(gl.getUniformLocation(this.program,"tiled"),patch.tiled?1:0);
       gl.uniform4fv(gl.getUniformLocation(this.program,"patchUV"),patch.uv);
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(patch.vertices),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
+      gl.bufferData(gl.ARRAY_BUFFER,patch.vertices,gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,6);
     }
   }
 

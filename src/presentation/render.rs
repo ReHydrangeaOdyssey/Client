@@ -54,11 +54,38 @@ fn clip(view: &View, node: &Value) -> Result<Rect, &'static str> {
     }
     Ok(r)
 }
-fn draw(node: &Value, view: &View, size: Size, canvas: Size) -> Outcome {
+#[derive(Serialize)]
+pub(crate) struct DrawPatch {
+    pub(crate) vertices: [f64; 24],
+    pub(crate) tiled: bool,
+    pub(crate) uv: [Value; 4],
+}
+
+#[derive(Serialize)]
+pub(crate) struct DrawPlan {
+    pub(crate) scissor: [f64; 4],
+    pub(crate) patches: Vec<DrawPatch>,
+}
+
+pub(crate) fn draw_plan(args: &Value) -> Result<Option<DrawPlan>, &'static str> {
+    draw(
+        &args[0],
+        &parse(&args[1])?,
+        parse(&args[2])?,
+        parse(&args[3])?,
+    )
+}
+
+fn draw(
+    node: &Value,
+    view: &View,
+    size: Size,
+    canvas: Size,
+) -> Result<Option<DrawPlan>, &'static str> {
     let clip = clip(view, node)?;
     let m: [f64; 6] = parse(&node["matrix"])?;
     if clip.width == 0.0 || clip.height == 0.0 || m[0] * m[3] - m[1] * m[2] == 0.0 {
-        return Ok(Value::Null);
+        return Ok(None);
     }
     if size.width <= 0.0 || size.height <= 0.0 {
         return Err("Invalid canvas size");
@@ -93,26 +120,38 @@ fn draw(node: &Value, view: &View, size: Size, canvas: Size) -> Outcome {
             [x, bottom, u0, v1],
             [right, bottom, u1, v1],
         ];
-        let mut vertices = Vec::with_capacity(24);
-        for index in [0, 2, 1, 1, 2, 3] {
+        let mut vertices = [0.0; 24];
+        for (vertex, index) in vertices
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip([0, 2, 1, 1, 2, 3])
+        {
             let [x, y, u, v] = corners[index];
             let local_x = x - width / 2.0;
             let local_y = height / 2.0 - y;
             let sx = m[0] * local_x + m[2] * local_y + m[4];
             let sy = m[1] * local_x + m[3] * local_y + m[5];
             // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
-            vertices.extend([
+            *vertex = [
                 2.0 * (view.cx + sx * view.scale) / size.width - 1.0,
                 1.0 - 2.0 * (view.cy - sy * view.scale) / size.height,
                 u,
                 v,
-            ]);
+            ];
         }
-        patches.push(
-            json!({"vertices":vertices,"tiled":tiled,"uv":[p["u0"],p["v0"],p["u1"],p["v1"]]}),
-        );
+        patches.push(DrawPatch {
+            vertices,
+            tiled,
+            uv: [
+                p["u0"].clone(),
+                p["v0"].clone(),
+                p["u1"].clone(),
+                p["v1"].clone(),
+            ],
+        });
     }
-    Ok(json!({"scissor":scissor,"patches":patches}))
+    Ok(Some(DrawPlan { scissor, patches }))
 }
 fn contains(rect: Rect, x: f64, y: f64) -> bool {
     rect.width > 0.0
@@ -186,7 +225,7 @@ pub fn dispatch(method: &str, a: &Value) -> Outcome {
             let y = n(&a[3])? - n(&a[1]["top"])?;
             Ok(json!(contains(clip(&view, &Value::Null)?, x, y)))
         }
-        "draw" => draw(&a[0], &parse(&a[1])?, parse(&a[2])?, parse(&a[3])?),
+        "draw" => Ok(json!(draw_plan(a)?)),
         "clip" => Ok(json!(clip(&parse(&a[1])?, &a[0])?)),
         "hit" => hit(&a[0], &parse(&a[1])?, &a[2], n(&a[3])?, n(&a[4])?),
         "wheel" => wheel(a),
