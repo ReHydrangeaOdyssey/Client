@@ -9,7 +9,6 @@ import {prepareDistribution} from "./data/distribution/distribution.js";
 import {STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build/client-build-discovery.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
 import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
-import {selectedClientBuild} from "./data/client-build/client-build-storage.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
@@ -21,7 +20,7 @@ import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/ga
 import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
 import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
 import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
-import {showDictionaryRepair, showDictionaryUpdate} from "./data/dictionary/dictionary-maintenance-ui.js";
+import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
 import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
 import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
 import {offlineTransaction} from "./data/storage/offline-store.js";
@@ -61,8 +60,6 @@ let questStartSettings;
 const assetSettingsStatus = document.querySelector("#asset-settings-status");
 const redownload = document.querySelector("#redownload");
 let starting = false;
-let applyingDictionary = false;
-let pendingDictionaryRelease = null;
 let activeView = null;
 let activeAudio = null;
 let activeRuntime = null;
@@ -140,7 +137,7 @@ async function initialize(networkOnly = false) {
     recovery.hidden = false;
   }
   starting = false;
-  if (outcome.ok && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
+  if (outcome.ok) dictionaryMaintenance.applyPending();
 }
 
 function stopActiveRuntime() {
@@ -158,14 +155,11 @@ function stopActiveRuntime() {
 }
 
 const setActiveClientBuild = installClientBuildUpdate(
-  () => !starting && !applyingDictionary && !settingsBusy() && (!activeRuntime ||
+  () => !starting && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
     (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
       activeRuntime.server?.session.state.kind === "guest")),
   stopActiveRuntime,
-  release => {
-    pendingDictionaryRelease = release;
-    void applyDictionaryUpdate(release);
-  });
+  release => dictionaryMaintenance.offerRelease(release));
 
 async function start(networkOnly, signal, updateDeadline) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
@@ -441,53 +435,11 @@ document.querySelector("#settings-distribution-repair").addEventListener("click"
   assetSettings.close();
   void initialize(true);
 });
-async function repairCurrentDictionary() {
-  if (starting || settingsBusy() || !assetSettings.open ||
-      (activeRuntime?.active?.scene !== "title" && (recovery.hidden || !selectedClientBuild()))) return;
-  const status = document.querySelector("#dictionary-repair-status");
-  starting = true;
-  assetSettings.inert = true;
-  try {
-    await showDictionaryRepair(status);
-  } finally {
-    assetSettings.inert = false;
-    starting = false;
-  }
-}
-document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
-async function applyDictionaryUpdate(release = null) {
-  const manual = release === null;
-  if (starting || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
-      activeRuntime?.active?.scene !== "title" || activeRuntime.loading) return;
-  if (!manual) pendingDictionaryRelease = null;
-  const runtime = activeRuntime;
-  const status = document.querySelector("#dictionary-apply-status");
-  let stopped = false;
-  applyingDictionary = true;
-  if (manual) assetSettings.inert = true;
-  try {
-    await showDictionaryUpdate(status, {
-      manual, release,
-      canApply:() => runtime === activeRuntime && runtime.active?.scene === "title" &&
-        !runtime.loading && !starting && !settingsBusy() && assetSettings.open === manual,
-      stopRuntime() {
-        stopped = true;
-        starting = true;
-        document.body.inert = true;
-        stopActiveRuntime();
-      },
-    });
-  } finally {
-    if (manual) assetSettings.inert = false;
-    applyingDictionary = false;
-    if (stopped) {
-      document.body.inert = false;
-      starting = false;
-      await initialize();
-    }
-  }
-}
-document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
+const dictionaryMaintenance = installDictionaryMaintenance({
+  assetSettings, recovery, readRuntime:() => activeRuntime,
+  isStarting:() => starting, setStarting:value => { starting = value; },
+  settingsBusy, stopClientRuntime:stopActiveRuntime, restart:initialize,
+});
 const assetSettingsUI = installDictionarySettingsUI({
   assetSettingsStatus,
   allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),

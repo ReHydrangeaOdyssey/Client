@@ -1,4 +1,5 @@
 import {boundary} from "../../shared/io.js";
+import {selectedClientBuild} from "../client-build/client-build-storage.js";
 import {reportError} from "../../shared/error-log.js";
 import {applyPublishedDictionary} from "./dictionary-release-apply.js";
 import {repairSavedDictionaryRelease} from "./dictionary-release-repair.js";
@@ -43,4 +44,71 @@ export async function showDictionaryUpdate(status, options) {
       component:"distribution", operation:"apply_dictionary_generation", exception:result.exception,
       detail:{...result.logContext, path:result.path, diagnostic:result.diagnostic, http_status:result.httpStatus},
     });
+}
+
+export function installDictionaryMaintenance({
+  assetSettings, recovery, readRuntime, isStarting, setStarting, settingsBusy, stopClientRuntime, restart,
+}) {
+  let applyingDictionary = false;
+  let pendingDictionaryRelease = null;
+
+  async function repairCurrentDictionary() {
+    const runtime = readRuntime();
+    if (isStarting() || settingsBusy() || !assetSettings.open ||
+        (runtime?.active?.scene !== "title" && (recovery.hidden || !selectedClientBuild()))) return;
+    const status = document.querySelector("#dictionary-repair-status");
+    setStarting(true);
+    assetSettings.inert = true;
+    try {
+      await showDictionaryRepair(status);
+    } finally {
+      assetSettings.inert = false;
+      setStarting(false);
+    }
+  }
+  document.querySelector("#settings-dictionary-repair").addEventListener("click", repairCurrentDictionary);
+  async function applyDictionaryUpdate(release = null) {
+    const manual = release === null;
+    const runtime = readRuntime();
+    if (isStarting() || applyingDictionary || settingsBusy() || assetSettings.open !== manual ||
+        runtime?.active?.scene !== "title" || runtime.loading) return;
+    if (!manual) pendingDictionaryRelease = null;
+    const status = document.querySelector("#dictionary-apply-status");
+    let stopped = false;
+    applyingDictionary = true;
+    if (manual) assetSettings.inert = true;
+    try {
+      await showDictionaryUpdate(status, {
+        manual, release,
+        canApply:() => runtime === readRuntime() && runtime.active?.scene === "title" &&
+          !runtime.loading && !isStarting() && !settingsBusy() && assetSettings.open === manual,
+        stopRuntime() {
+          stopped = true;
+          setStarting(true);
+          document.body.inert = true;
+          stopClientRuntime();
+        },
+      });
+    } finally {
+      if (manual) assetSettings.inert = false;
+      applyingDictionary = false;
+      if (stopped) {
+        document.body.inert = false;
+        setStarting(false);
+        await restart();
+      }
+    }
+  }
+  document.querySelector("#settings-dictionary-update").addEventListener("click", () => void applyDictionaryUpdate());
+
+  return {
+    get applying() { return applyingDictionary; },
+    offerRelease(release) {
+      pendingDictionaryRelease = release;
+      void applyDictionaryUpdate(release);
+    },
+    applyPending() {
+      if (pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
+    },
+  };
 }
