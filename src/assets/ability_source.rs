@@ -166,11 +166,12 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, AbilitySource>, String> {
         if matches!(
             effect.as_str(),
             "SELF_EVADE" | "SELF_COUNTER" | "SELF_EVADE_COUNTER"
-        ) && (condition != "ON_ENEMY_ATTACK"
+        ) && (!(condition == "ON_ENEMY_ATTACK"
+            || (effect == "SELF_COUNTER" && condition == "ON_SELF_KO"))
             || !(1..=MAX_PROBABILITY_LEVEL).contains(&effect_level))
         {
             return Err(format!(
-                "invalid_ability: ID={id}, Effect={effect}, Condition={condition}, EffectLevel={effect_level}; attacked reaction requires ON_ENEMY_ATTACK and level 1–{MAX_PROBABILITY_LEVEL}"
+                "invalid_ability: ID={id}, Effect={effect}, Condition={condition}, EffectLevel={effect_level}; reaction requires ON_ENEMY_ATTACK (or ON_SELF_KO for SELF_COUNTER) and level 1–{MAX_PROBABILITY_LEVEL}"
             ));
         }
         if effect_level > max_level {

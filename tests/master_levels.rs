@@ -139,6 +139,21 @@ fn ability_source_retains_unspecified_and_checks_new_upper_bounds() {
         assert!(error.contains(&format!(
             "ID=1, Effect={effect}, Condition=ON_INCOMING_DAMAGE, EffectLevel=5"
         )));
+        let knockout = |level| csv(effect, level).replace("ALWAYS", "ON_SELF_KO");
+        for level in [0, 1, 2, 3, 4, 5, 6, 7] {
+            let parsed = ability_source::parse(&knockout(level));
+            if effect == "SELF_COUNTER" && (1..=5).contains(&level) {
+                assert_eq!(
+                    parsed.unwrap()[&1]
+                        .battle_values()
+                        .unwrap()
+                        .probability_if_required,
+                    Some(0.125 * level as f32)
+                );
+            } else {
+                assert!(parsed.is_err());
+            }
+        }
     }
     use ability_source::Magnitude;
     let records = ability_source::parse(&csv("SELF_BUFF_ATK_DEF", 7)).unwrap();
