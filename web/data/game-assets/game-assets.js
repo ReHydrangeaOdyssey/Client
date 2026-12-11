@@ -1,14 +1,9 @@
-import {QuestClock} from "../../quest/battle/quest-clock.js";
+import {CatalogQuestSession} from "../../quest/battle/catalog-quest-session.js";
 import {readCharacterNameCollections} from "./character-name-collections.js";
 import {CharacterFallback} from "./character-fallback.js";
 import {boundary, digest, fail, ok, assetPolicy, opfsDirectory} from "../../shared/io.js";
 import {corruptData} from "../distribution/distribution-errors.js";
 import {guardedWrite, generation} from "../storage/offline-store.js";
-import {resumeQuestCheckpoint} from "../../quest/storage/quest-storage.js";
-import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../../quest/storage/catalog-quest-inputs.js";
-import {retryQuestWave, retrySavedQuest} from "../../quest/storage/quest-retry.js";
-import {startCatalogQuestWave} from "../../quest/storage/quest-start.js";
-import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../../quest/storage/quest-wave-transitions.js";
 import {readOfflineHomeProgress} from "../../economy/offline-economy.js";
 import {quoteCatalogDraw, saveCatalogDraw} from "../../economy/gacha-session.js";
 import {DisplayModelSessions} from "../../quest/display-settings/display-model-sessions.js";
@@ -34,10 +29,7 @@ export class GameAssets {
   #displayModels;
   #published = null;
   #characterFallback;
-  #questWaves = new WeakMap();
-  #questClock = new QuestClock();
-  #advancingQuestWaves = new WeakSet();
-  #pendingQuestRetirements = new WeakMap();
+  #questSession;
   #build;
   #playerId;
   #metadata;
@@ -53,6 +45,12 @@ export class GameAssets {
     this.#metadata = metadata;
     this.#clientBuild = clientBuild;
     this.#core = new wasm.GameAssetsCore();
+    this.#questSession = new CatalogQuestSession(wasm, {
+      readCore:() => this.#core,
+      readMarker:() => this.#published,
+      questReady:id => this.questReady(id),
+      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
+    });
     this.#displayModels = new DisplayModelSessions(wasm);
     this.#characterFallback = new CharacterFallback(wasm, source, signal => this.#distributionManifest(signal), clientBuild?.id);
   }
@@ -108,115 +106,80 @@ export class GameAssets {
     return JSON.parse(this.#core.quest_reward_capacity(JSON.stringify(id) ?? "null", partyText));
   }
   verifyQuestCheckpoint(checkpoint, options) {
-    return verifyCatalogQuestCheckpoint(this.#wasm, () => ({core:this.#core, marker:this.#published}),
-      (wave, input) => this.#questWaves.set(wave, input), checkpoint, options);
-  }
-  #currentWaveInput(wave) {
-    const input = this.#questWaves.get(wave);
-    return input?.marker === this.#published ? input : null;
+    return this.#questSession.verifyQuestCheckpoint(checkpoint, options);
   }
   activateQuestClock(wave) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    this.#questClock.attach(wave);
-    return ok(null);
+    return this.#questSession.activateQuestClock(wave);
   }
-  detachQuestClock(wave) { this.#questClock.detach(wave); }
-  setQuestForeground(value) { this.#questClock.setForeground(value); }
-  resetQuestClock() { this.#questClock.reset(); }
-  get questForeground() { return this.#questClock.foreground; }
-  tickQuestClock(now) { this.#questClock.tick(now); }
+  detachQuestClock(wave) {
+    return this.#questSession.detachQuestClock(wave);
+  }
+  setQuestForeground(value) {
+    return this.#questSession.setQuestForeground(value);
+  }
+  resetQuestClock() {
+    return this.#questSession.resetQuestClock();
+  }
+  get questForeground() { return this.#questSession.questForeground; }
+  tickQuestClock(now) {
+    return this.#questSession.tickQuestClock(now);
+  }
   activeQuestBattleHud() {
-    const wave = this.#questClock.wave;
-    return wave ? this.#core.quest_battle_hud(wave) : null;
+    return this.#questSession.activeQuestBattleHud();
   }
   selectActiveQuestAction(manual) {
-    const wave = this.#questClock.wave;
-    return wave ? this.selectQuestAction(wave, manual) : ok(null);
+    return this.#questSession.selectActiveQuestAction(manual);
   }
-  changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
+  changeActiveQuestOption(option, now) {
+    return this.#questSession.changeActiveQuestOption(option, now);
+  }
   async resumeQuestWave(checkpointDigest, current = () => true) {
-    return resumeQuestCheckpoint(checkpointDigest,
-      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
+    return this.#questSession.resumeQuestWave(checkpointDigest, current);
   }
   startQuestWave(questId, readStartInputs, options) {
-    return startCatalogQuestWave({
-      wasm:this.#wasm,
-      readCatalog:() => ({core:this.#core, marker:this.#published}),
-      questReady:id => this.questReady(id),
-      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
-      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
-      waves:this.#questWaves,
-    }, questId, readStartInputs, options);
-  }
-  #saveQuestWave(wave, storage, input, current = () => true) {
-    return saveCatalogQuestWave(this.#wasm, this.#questStorageContext(), wave, storage, input, current);
+    return this.#questSession.startQuestWave(questId, readStartInputs, options);
   }
   prepareQuestNormalTargets(wave, origin) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.prepare_quest_normal_targets(wave, origin));
+    return this.#questSession.prepareQuestNormalTargets(wave, origin);
   }
   applyQuestNormalHit(wave, index) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.apply_quest_normal_hit(wave, index));
+    return this.#questSession.applyQuestNormalHit(wave, index);
   }
   reserveQuestAllySkill(wave, instanceId) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.reserve_quest_ally_skill(wave, instanceId));
+    return this.#questSession.reserveQuestAllySkill(wave, instanceId);
   }
   selectQuestAction(wave, manual = null) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    if (!this.#questClock.foreground) return ok(null);
-    if (manual !== null) wave.tick_clock(performance.now());
-    return JSON.parse(this.#core.select_quest_action(wave, JSON.stringify(manual)));
+    return this.#questSession.selectQuestAction(wave, manual);
   }
   questBattleView(wave) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.quest_battle_view(wave));
+    return this.#questSession.questBattleView(wave);
   }
   executeQuestAllySkill(wave) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.execute_quest_ally_skill(wave));
+    return this.#questSession.executeQuestAllySkill(wave);
   }
   takeQuestAction(wave) {
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.take_quest_action(wave));
+    return this.#questSession.takeQuestAction(wave);
   }
   beginQuestStep(wave) {
-    if (!this.#questClock.foreground) return ok(null);
-    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
-    return JSON.parse(this.#core.begin_quest_step(wave));
-  }
-  #questStorageContext() {
-    return {
-      readWaveInput:wave => this.#currentWaveInput(wave),
-      readCatalog:() => ({core:this.#core, marker:this.#published}),
-      savingWaves:this.#advancingQuestWaves,
-      retirements:this.#pendingQuestRetirements,
-      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
-      detachClock:wave => this.detachQuestClock(wave),
-      readMarker:() => this.#published,
-      questRewardCapacity:(id, party) => this.questRewardCapacity(id, party),
-      verifyQuestCheckpoint:(checkpoint, options) => this.verifyQuestCheckpoint(checkpoint, options),
-      forgetWave:wave => this.#questWaves.delete(wave),
-    };
+    return this.#questSession.beginQuestStep(wave);
   }
   advanceQuestWave(wave, storage, onRetired, current) {
-    return advanceQuestWave(this.#questStorageContext(), wave, storage, onRetired, current);
+    return this.#questSession.advanceQuestWave(wave, storage, onRetired, current);
   }
   finalizeQuest(wave, storage, onRetired) {
-    return finalizeQuest(this.#questStorageContext(), wave, storage, onRetired);
+    return this.#questSession.finalizeQuest(wave, storage, onRetired);
   }
   finalizeQuestDefeat(wave, storage) {
-    return finalizeQuestDefeat(this.#questStorageContext(), wave, storage);
+    return this.#questSession.finalizeQuestDefeat(wave, storage);
   }
   retryQuestWave(wave, storage, current, beforeAllocation) {
-    return retryQuestWave(this.#questStorageContext(), wave, storage, current, beforeAllocation);
+    return this.#questSession.retryQuestWave(wave, storage, current, beforeAllocation);
   }
   retrySavedQuest(expectedDigest, current, beforeAllocation) {
-    return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation);
+    return this.#questSession.retrySavedQuest(expectedDigest, current, beforeAllocation);
   }
   abandonDefeatedQuest(wave, storage) {
-    return abandonDefeatedQuest(this.#questStorageContext(), wave, storage);
+    return this.#questSession.abandonDefeatedQuest(wave, storage);
   }
   updateEnemyDisplay(saved, selection) {
     return JSON.parse(this.#core.update_enemy_display(saved, JSON.stringify(selection), this.#displayModels.active()));
@@ -267,10 +230,10 @@ export class GameAssets {
   }
 
   async prepare({redownload = false, onProgress = () => {}, signal, repairKinds} = {}) {
-    if (this.#questClock.wave) return redownload ? deferredGameAssetsSwitch() : this.status;
+    if (this.#questSession.activeWave) return redownload ? deferredGameAssetsSwitch() : this.status;
     if (this.#clientBuild) {
       // A later scan must see any repairs completed by the preceding preparation.
-      const prepared = this.#fixedPreparation.then(() => this.#questClock.wave
+      const prepared = this.#fixedPreparation.then(() => this.#questSession.activeWave
         ? (redownload ? deferredGameAssetsSwitch() : this.status)
         : this.#prepareBuildData(redownload, onProgress, signal, repairKinds));
       this.#fixedPreparation = prepared;
@@ -304,7 +267,7 @@ export class GameAssets {
       signal?.throwIfAborted();
       if (redownload && failures.length) {
         const repairs = await withGameAssetsWriter(async () => {
-          if (this.#questClock.wave) return deferredGameAssetsSwitch();
+          if (this.#questSession.activeWave) return deferredGameAssetsSwitch();
           const outcomes = await repairFixedFeatureFiles(this.#wasm, this.#clientBuild,
             {manifest:text, entries, failures, files, onProgress, signal, repairKinds});
           for (const failure of outcomes) {
@@ -416,7 +379,7 @@ export class GameAssets {
     return this.#validate(text, files, failures, {source, revision, build, unavailable, materialized}, entries.length, candidate);
   }
   #validate(manifest, files, failures, marker, total, candidate = this.#core) {
-    if (candidate === this.#core && this.#questClock.wave) return this.status;
+    if (candidate === this.#core && this.#questSession.activeWave) return this.status;
     const result = validateCatalog(candidate, manifest, files, failures);
     if (result.kind === "corrupt") return this.#catalogFailure(result, marker, failures);
     if (marker.materialized) result.publication = {stored:total - failures.length, total};
