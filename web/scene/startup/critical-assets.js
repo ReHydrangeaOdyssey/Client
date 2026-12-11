@@ -1,6 +1,6 @@
 import {rustCore} from "../../shared/rust-core.js";
 import {fail, ok} from "../../shared/io.js";
-import {confirmPlistSpriteFiles} from "../../graphics/plist-sprite.js";
+import {confirmPlistSpriteFiles} from "../../graphics/atlas/plist-sprite.js";
 import {confirmAnimationFiles} from "../../graphics/animation-assets.js";
 import {imageSource} from "../scene-image-source.js";
 

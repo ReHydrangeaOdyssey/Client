@@ -1,4 +1,4 @@
-import {inspectPlistAtlas, loadPlistAtlas} from "../plist-sprite.js";
+import {inspectPlistAtlas, loadPlistAtlas} from "../atlas/plist-sprite.js";
 import {assetPolicy} from "../../shared/io.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {readPlan} from "./asset-policy.js";

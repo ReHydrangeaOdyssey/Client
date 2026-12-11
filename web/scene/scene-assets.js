@@ -1,7 +1,7 @@
 import {captureAdmissionAssets} from "./assets/admission.js";
 import {readPhysicalSceneAsset, readSceneFile} from "./assets/file-source.js";
 import {decodeAnimation} from "../graphics/animation-assets.js";
-import {decodePlistSprite} from "../graphics/plist-sprite.js";
+import {decodePlistSprite} from "../graphics/atlas/plist-sprite.js";
 import {assetPathKeys, assetPolicy, digest} from "../shared/io.js";
 import {requireSettledAssetOperations} from "../data/storage/asset-operation-guard.js";
 import {assetHash} from "../data/storage/asset-blob.js";

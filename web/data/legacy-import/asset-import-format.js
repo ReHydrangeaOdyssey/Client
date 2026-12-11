@@ -1,4 +1,4 @@
-import {parsePlist} from "../../graphics/plist.js";
+import {parsePlist} from "../../graphics/atlas/plist.js";
 import {rustCore} from "../../shared/rust-core.js";
 import {demuxUsm} from "../../video/usm-demux.js";
 

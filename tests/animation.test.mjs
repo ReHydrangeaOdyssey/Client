@@ -4,11 +4,11 @@ import {createHash} from "node:crypto";
 import test from "node:test";
 import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
 import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
-import {base64, parsePlist} from "../web/graphics/plist.js";
+import {base64, parsePlist} from "../web/graphics/atlas/plist.js";
 import {dictionaryPaths} from "../web/scene/scene-assets.js";
 import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
-import {confirmPlistSpriteFiles} from "../web/graphics/plist-sprite.js";
+import {confirmPlistSpriteFiles} from "../web/graphics/atlas/plist-sprite.js";
 
 test("batched affine composition exactly matches individual WASM calls", () => {
   let seed = 12345;

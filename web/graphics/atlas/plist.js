@@ -1,4 +1,4 @@
-import {rustCore} from "../shared/rust-core.js";
+import {rustCore} from "../../shared/rust-core.js";
 
 function decoded(text) {
   const result = JSON.parse(text);
