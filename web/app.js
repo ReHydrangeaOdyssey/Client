@@ -2,15 +2,14 @@ import {ServerRuntime} from "./api/server-runtime.js";
 import {installAudioSettings} from "./audio/audio-settings.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
 import {prepareSceneRuntime} from "./scene/scene-startup.js";
-import {validateStaticSources} from "./data/distribution/static-source-validation.js";
+import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
 import {prepareDistribution} from "./data/distribution/distribution.js";
 import {STARTUP_UPDATE_CHECK_TIMEOUT_MS} from "./data/client-build/client-build-discovery.js";
 import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
-import {recordActiveClientVersion, resolveStartupBuild, syncActiveBuildDictionary} from "./data/client-build/client-build-startup.js";
-import {selectClientBuild, selectedClientBuild} from "./data/client-build/client-build-storage.js";
-import {recoverBuildDictionary} from "./data/client-build/client-build-dictionary-journal.js";
+import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
+import {selectedClientBuild} from "./data/client-build/client-build-storage.js";
 import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
 import {GameAssets} from "./data/game-assets/game-assets.js";
 import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
@@ -44,7 +43,6 @@ import {readQuestRecovery} from "./quest/storage/quest-storage.js";
 import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
 import {installLocalControllers} from "./quest/local-controllers.js";
 import {createOfflineSceneVisit, installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
-import {setRustCore} from "./shared/rust-core.js";
 
 const message = document.querySelector("#message");
 const startupProgress = document.querySelector("#startup-progress");
@@ -150,7 +148,6 @@ async function initialize(networkOnly = false) {
   if (outcome.ok && pendingDictionaryRelease) void applyDictionaryUpdate(pendingDictionaryRelease);
 }
 
-let validateDistributionSources;
 function stopActiveRuntime() {
   activeRuntime?.server?.destroy();
   const dispose = pendingDispose ?? activeRuntime?.disposeLocalControllers;
@@ -178,39 +175,12 @@ const setActiveClientBuild = installClientBuildUpdate(
 async function start(networkOnly, signal, updateDeadline) {
   // Returning from settings must stop the old Scene before storage or network reads yield.
   stopActiveRuntime();
-  if (!window.isSecureContext || !navigator.storage?.getDirectory || !navigator.serviceWorker)
-    return {...fail("Missing secure context, local file storage or Service Worker support"),
-      startupCode: "BROWSER_UNSUPPORTED",
-      startupMessage: "オフライン保存に対応したブラウザーで、HTTPSのアドレスを開いてください。"};
-  const wasmAttempt = await boundary(async () => {
-    const module = await import("./pkg/reorsg_client.js");
-    await module.default();
-    return module;
+  const preparedBuild = await prepareStartupBuild(() => {
+    if (navigator.locks && navigator.storage?.getDirectory)
+      questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
   });
-  if (!wasmAttempt.ok) return {...wasmAttempt,
-    exception:wasmAttempt.exception, logContext:{stage:"initialize_wasm", path:"pkg/reorsg_client.js"},
-    startupCode: "WASM_INITIALIZE_FAILED",
-    startupMessage: "ゲームの実行に必要な WebAssembly を読み込めませんでした。ページを再読み込みしてください。"};
-  const wasm = wasmAttempt.value;
-  const pageId = Number(document.querySelector('meta[name="client-build-id"]')?.content);
-  const startupBuild = await resolveStartupBuild(pageId);
-  if (!startupBuild.ok) return startupBuild;
-  if (startupBuild.value?.pending) return fail("試験起動中はゲームを開始できません。");
-  const versioned = startupBuild.value.active;
-  selectClientBuild(versioned);
-  validateDistributionSources ??= (files, unavailable, scenePaths) =>
-    validateStaticSources(wasm, files, unavailable, scenePaths);
-  setRustCore(wasm);
-  if (navigator.locks && navigator.storage?.getDirectory)
-    questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
-  await recoverBuildDictionary();
-  const dictionaryPointer = await boundary(() => syncActiveBuildDictionary(versioned));
-  if (!dictionaryPointer.ok) return {...dictionaryPointer,
-    exception:dictionaryPointer.exception,
-    startupCode:dictionaryPointer.code ?? "DICTIONARY_POINTER_SYNC_FAILED",
-    startupMessage:"使用中の素材辞書の参照情報を確認できませんでした。",
-    logContext:{stage:"sync_active_dictionary_pointer", path:"./assets/dict/active.json"},
-  };
+  if (!preparedBuild.ok) return preparedBuild;
+  const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
   const updateCheck = setActiveClientBuild(versioned, updateDeadline);
   const localRecovery = await prepareStartupLocalAssets();
   if (!localRecovery.ok) return localRecovery;
@@ -224,7 +194,7 @@ async function start(networkOnly, signal, updateDeadline) {
   });
   if (!distribution.ok) return distribution;
   const {clientVersion} = distribution.value;
-  recordActiveClientVersion(versioned.id, clientVersion, startupBuild.value.interrupted);
+  recordActiveClientVersion(versioned.id, clientVersion, interrupted);
   document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
   const activeBuild = {
     id: pageId,
