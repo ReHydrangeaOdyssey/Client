@@ -14,11 +14,23 @@ export function base64(text) {
   catch (error) { throw new Error(String(error)); }
 }
 export function parsePlist(bytes) {
-  const array = new Uint8Array(bytes);
-  if (new TextDecoder().decode(array.subarray(0,8)) === "bplist00")
-    return decoded(rustCore().parse_binary_plist(array));
+  const input = plistInput(bytes);
+  return decoded(input.binary ? rustCore().parse_binary_plist(input.binary)
+    : rustCore().parse_xml_plist_tree(input.xml));
+}
+
+export function parsePlistAtlas(bytes, source) {
+  const input = plistInput(bytes);
+  const argument = JSON.stringify(source);
+  return decoded(input.binary ? rustCore().plan_binary_plist_atlas(input.binary, argument)
+    : rustCore().plan_xml_plist_atlas(input.xml, argument));
+}
+
+function plistInput(bytes) {
+  const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (new TextDecoder().decode(array.subarray(0,8)) === "bplist00") return {binary:array};
   const document = new DOMParser().parseFromString(new TextDecoder("utf-8",{fatal:true}).decode(bytes),"application/xml");
   if (document.querySelector("parsererror") || document.documentElement.tagName !== "plist"
       || document.documentElement.children.length !== 1) throw new Error("Invalid XML plist");
-  return decoded(rustCore().parse_xml_plist_tree(JSON.stringify(tree(document.documentElement.firstElementChild))));
+  return {xml:JSON.stringify(tree(document.documentElement.firstElementChild))};
 }

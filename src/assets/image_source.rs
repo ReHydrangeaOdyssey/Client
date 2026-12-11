@@ -14,52 +14,8 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
             }
             Ok(json!(candidates.first()))
         }
-        "atlas" => {
-            let embedded = [&a[0]["metadata"], &a[0]].into_iter().find_map(|v| {
-                ["textureImageData", "textureData", "imageData"]
-                    .into_iter()
-                    .find_map(|key| v.get(key))
-            });
-            let source = &a[1];
-            if source["texture"] == "embedded"
-                || (source.get("texture").is_none() && embedded.is_some())
-            {
-                return Ok(json!({"embedded":embedded.ok_or("Embedded atlas image missing")?}));
-            }
-            if embedded.is_some() {
-                return Err("Atlas storage disagrees with explicit external source");
-            }
-            let file = source["plist"].as_str().ok_or("Invalid plist source")?;
-            let basename = file.rsplit('/').next().unwrap_or(file);
-            let stem = basename
-                .rsplit_once('.')
-                .filter(|(_, extension)| extension.eq_ignore_ascii_case("plist"))
-                .map_or(basename, |(stem, _)| stem);
-            let mut names: Vec<_> = [
-                source.get("image"),
-                a[0]["metadata"].get("realTextureFileName"),
-                a[0]["metadata"].get("textureFileName"),
-            ]
-            .into_iter()
-            .flatten()
-            .cloned()
-            .collect();
-            names.extend([json!(format!("{stem}.png")), json!(format!("{stem}.jpg"))]);
-            Ok(json!({"names":names}))
-        }
-        "external" => {
-            let name = a[1]
-                .as_str()
-                .filter(|s| super::browser_policy::local_path(s))
-                .ok_or("Unsafe external atlas reference")?;
-            let extension = name.rsplit('.').next().unwrap_or(name).to_ascii_lowercase();
-            if !["png", "jpg"].contains(&extension.as_str()) {
-                return Err("Unsupported external atlas image format");
-            }
-            let file = a[0].as_str().ok_or("Invalid plist source")?;
-            let directory = file.rfind('/').map_or("", |index| &file[..=index]);
-            Ok(json!({"file":format!("{directory}{name}"),"extension":extension}))
-        }
+        "atlas" => atlas_texture(&a[0], &a[1]),
+        "external" => external_texture(&a[0], &a[1]),
         "bounds" => {
             let number = |v: &Value| {
                 v.as_f64()
@@ -91,6 +47,51 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         }
         _ => Err("Unknown image source operation"),
     }
+}
+
+pub(crate) fn atlas_texture(plist: &Value, source: &Value) -> Result<Value, &'static str> {
+    let embedded = [&plist["metadata"], plist].into_iter().find_map(|v| {
+        ["textureImageData", "textureData", "imageData"]
+            .into_iter()
+            .find_map(|key| v.get(key))
+    });
+    if source["texture"] == "embedded" || (source.get("texture").is_none() && embedded.is_some()) {
+        return Ok(json!({"embedded":embedded.ok_or("Embedded atlas image missing")?}));
+    }
+    if embedded.is_some() {
+        return Err("Atlas storage disagrees with explicit external source");
+    }
+    let file = source["plist"].as_str().ok_or("Invalid plist source")?;
+    let basename = file.rsplit('/').next().unwrap_or(file);
+    let stem = basename
+        .rsplit_once('.')
+        .filter(|(_, extension)| extension.eq_ignore_ascii_case("plist"))
+        .map_or(basename, |(stem, _)| stem);
+    let mut names: Vec<_> = [
+        source.get("image"),
+        plist["metadata"].get("realTextureFileName"),
+        plist["metadata"].get("textureFileName"),
+    ]
+    .into_iter()
+    .flatten()
+    .cloned()
+    .collect();
+    names.extend([json!(format!("{stem}.png")), json!(format!("{stem}.jpg"))]);
+    Ok(json!({"names":names}))
+}
+
+pub(crate) fn external_texture(file: &Value, name: &Value) -> Result<Value, &'static str> {
+    let name = name
+        .as_str()
+        .filter(|s| super::browser_policy::local_path(s))
+        .ok_or("Unsafe external atlas reference")?;
+    let extension = name.rsplit('.').next().unwrap_or(name).to_ascii_lowercase();
+    if !["png", "jpg"].contains(&extension.as_str()) {
+        return Err("Unsupported external atlas image format");
+    }
+    let file = file.as_str().ok_or("Invalid plist source")?;
+    let directory = file.rfind('/').map_or("", |index| &file[..=index]);
+    Ok(json!({"file":format!("{directory}{name}"),"extension":extension}))
 }
 
 pub fn mime(extension: &str, bytes: &[u8]) -> Result<&'static str, &'static str> {

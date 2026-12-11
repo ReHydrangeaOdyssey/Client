@@ -1,4 +1,4 @@
-import {parsePlist,base64} from "./plist.js";
+import {parsePlistAtlas,base64} from "./plist.js";
 import {rustCore} from "../shared/rust-core.js";
 import {decodeAssetBytes} from "../shared/io.js";
 function plan(method,...args) {
@@ -11,12 +11,12 @@ async function embeddedImage(value) {
   if(bytes[0]===31&&bytes[1]===139){if(!globalThis.DecompressionStream)throw new Error("gzip decoding unavailable");bytes=new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer());}
   return createImageBitmap(new Blob([bytes]),{premultiplyAlpha:"none",imageOrientation:"none"});
 }
-async function atlasSource(plist, source, assets) {
-  const selected = plan("atlas", plist, source);
+async function atlasSource(selected, assets) {
   if (Object.hasOwn(selected, "embedded")) return selected;
   const candidates=[];
-  for(const name of selected.names){
-    const {file,extension}=plan("external",source.plist,name);
+  for (const candidate of selected.candidates) {
+    if (!candidate.ok) throw new Error(candidate.error);
+    const {file, extension} = candidate.value;
     if (assets.canonicalAssetPath) {
       const path = await assets.canonicalAssetPath(file.slice(9), extension, true);
       if (path) candidates.push("./assets/" + path);
@@ -35,11 +35,8 @@ async function restore(image,g) {
   return createImageBitmap(canvas,{premultiplyAlpha:"none"});
 }
 async function readAtlas(source, assets, {bytes}) {
-  const plist=parsePlist(bytes);
-  if(!plist.frames)throw new Error("Plist is not a sprite atlas");
-  const parsed=JSON.parse(rustCore().animation("atlasFrames",JSON.stringify([plist.frames])));
-  if(!parsed.ok)throw new Error(parsed.error);
-  return {frames:new Map(parsed.value), structureBytes:bytes, texture:await atlasSource(plist,source,assets)};
+  const parsed = parsePlistAtlas(bytes, source);
+  return {frames:new Map(parsed.frames), structureBytes:bytes, texture:await atlasSource(parsed.texture, assets)};
 }
 export async function inspectPlistAtlas(source, assets, signal) {
   const atlas = await readAtlas(source, assets, await assets.bytes(source.plist, {signal}));
