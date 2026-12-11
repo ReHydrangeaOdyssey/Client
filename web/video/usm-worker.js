@@ -1,7 +1,6 @@
 import {playbackPolicy} from "./playback-policy.js";
 import {demuxUsm} from "./usm-demux.js";
-import {vp9Frames,h264Packet} from "./usm-video-codec.js";
-import {unmaskVideo} from "./usm-video-mask.js";
+import {inspectVideoPacket} from "./usm-video-codec.js";
 import * as wasm from "../pkg/reorsg_client.js";
 import {setRustCore} from "../shared/rust-core.js";
 
@@ -13,19 +12,21 @@ const initialized = wasm.default().then(() => setRustCore(wasm));
 let source=null,decoder=null,config=null,packet=0,pendingFrames=0,pumping=false,ended=false,key=null,generation=0;
 function shutdown(){generation++;if(decoder&&decoder.state!=="closed")decoder.close();decoder=null;source=null;}
 function failure(error){shutdown();self.postMessage({type:"error",error:error.message??"USM decode failed"});}
-async function chunks(index) {
-  const stream=source.video,p=stream.packets[index];let data=new Uint8Array(await source.blob.slice(p.start,p.end).arrayBuffer());
-  if(key)data=unmaskVideo(data,key);
-  const rate=playbackPolicy("rate",stream.metadata);
-  if(stream.metadata.mpeg_codec===9)return vp9Frames(data,index,rate);
-  const nal=h264Packet(data);return [{data,type:nal.key?"key":"delta",timestamp:playbackPolicy("timestamp",index,rate)}];
+async function readPacket(index) {
+  const stream = source.video;
+  const packet = stream.packets[index];
+  const data = new Uint8Array(await source.blob.slice(packet.start, packet.end).arrayBuffer());
+  const rate = playbackPolicy("rate", stream.metadata);
+  const {frames, bytes, avc} = inspectVideoPacket(data, key, stream.metadata.mpeg_codec, index, rate);
+  if (frames) return {frames};
+  return {avc, frames:[{data:bytes, type:avc.key ? "key" : "delta", timestamp:playbackPolicy("timestamp", index, rate)}]};
 }
 async function open(blob,keyHex) {
   shutdown();if(!globalThis.VideoDecoder)throw new Error("WebCodecs VideoDecoder unavailable");
   source=await demuxUsm(blob);key=keyHex??null;const m=source.video.metadata;
   config={codec:m.mpeg_codec===9?"vp09.00.10.08":"",codedWidth:m.width,codedHeight:m.height};
-  const initial=await chunks(0);
-  if(m.mpeg_codec===5){const nal=h264Packet(initial[0].data);if(!nal.codec||!nal.pps||!nal.key)throw new Error("H264 SPS/PPS/IDR required");config.codec=nal.codec;}
+  const {frames:initial, avc}=await readPacket(0);
+  if(m.mpeg_codec===5){if(!avc.codec||!avc.pps||!avc.key)throw new Error("H264 SPS/PPS/IDR required");config.codec=avc.codec;}
   const supported=await VideoDecoder.isConfigSupported(config);if(!supported.supported)throw new Error("USM video codec unavailable on this browser");config=supported.config;
   // An unchanged short packet cannot prove a mask key; include the first packet that the mask can affect.
   const maskedPacket = source.video.packets.findIndex(p => p.end - p.start >= MIN_MASKED_PACKET_BYTES);
@@ -45,7 +46,7 @@ async function verifyVideo(probeConfig, initial, lastProbe) {
   try {
     probe.configure(probeConfig);
     for (let index = 0; index <= lastProbe; index++) {
-      const frames = index === 0 ? initial : await chunks(index);
+      const frames = index === 0 ? initial : (await readPacket(index)).frames;
       for (const frame of frames) {
         while (probe.decodeQueueSize >= DECODE_QUEUE_TARGET && !failed)
           await new Promise(resolve => probe.addEventListener("dequeue", resolve, {once: true}));
@@ -63,7 +64,7 @@ async function pump() {
   if(pumping||!decoder||ended)return;pumping=true;const epoch=generation;
   try {
     while(epoch===generation&&packet<source.video.packets.length&&pendingFrames<DECODE_QUEUE_TARGET&&decoder.decodeQueueSize<DECODE_QUEUE_TARGET) {
-      const frames=await chunks(packet++);if(epoch!==generation)return;
+      const {frames}=await readPacket(packet++);if(epoch!==generation)return;
       for(const frame of frames)decoder.decode(new EncodedVideoChunk(frame));
     }
     if(epoch===generation&&packet===source.video.packets.length){ended=true;await decoder.flush();if(epoch===generation)self.postMessage({type:"end"});}

@@ -2,7 +2,7 @@ import "./wasm-core.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {demuxUsm, utfTable} from "../web/video/usm-demux.js";
-import {vp9Frames, h264Packet} from "../web/video/usm-video-codec.js";
+import {vp9Frames, h264Packet, inspectVideoPacket} from "../web/video/usm-video-codec.js";
 import {unmaskVideo} from "../web/video/usm-video-mask.js";
 
 function table(fields) {
@@ -48,4 +48,12 @@ test("Rust packet parsers retain byte views and reject malformed headers", () =>
   assert.equal(h264Packet(Uint8Array.of(0,0,1,0x67,0x64,0,31)).codec, "avc1.64001f");
   assert.deepEqual(unmaskVideo(data, "0123456789abcdef"), data);
   assert.throws(() => unmaskVideo(data, "invalid"), /key/);
+  const masked = new Uint8Array(0x240);
+  masked.set(data);
+  const key = "0123456789abcdef";
+  assert.deepEqual(inspectVideoPacket(masked, key, 9, 3, 60).frames,
+    vp9Frames(unmaskVideo(masked, key), 3, 60));
+  masked.set([0,0,1,0x67,0x64,0,31]);
+  const bytes = unmaskVideo(masked, key);
+  assert.deepEqual(inspectVideoPacket(masked, key, 5, 0, 60), {bytes, avc:h264Packet(bytes)});
 });

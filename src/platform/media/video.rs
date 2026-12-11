@@ -25,6 +25,27 @@ pub fn unmask_video(data: Vec<u8>, key: &str) -> Result<Vec<u8>, JsValue> {
 }
 
 #[wasm_bindgen]
+pub fn inspect_masked_video_packet(
+    data: Vec<u8>,
+    key: &str,
+    codec: u8,
+    index: f64,
+    rate: f64,
+) -> Result<js_sys::Array, JsValue> {
+    let data = crate::video::mask::unmask_owned(data, key).map_err(JsValue::from_str)?;
+    let info = if codec == 9 {
+        crate::video::codec::vp9_frames(&data, index, rate)
+    } else {
+        crate::video::codec::h264_packet(&data)
+    }
+    .map_err(JsValue::from_str)?;
+    let result = js_sys::Array::new();
+    result.push(js_sys::Uint8Array::from(data.as_slice()).as_ref());
+    result.push(&JsValue::from_str(&info.to_string()));
+    Ok(result)
+}
+
+#[wasm_bindgen]
 #[derive(Default)]
 pub struct UsmDemuxCore(crate::video::demux::Demux);
 
