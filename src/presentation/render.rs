@@ -26,7 +26,7 @@ struct Size {
     height: f64,
 }
 fn parse<T: serde::de::DeserializeOwned>(v: &Value) -> Result<T, &'static str> {
-    serde_json::from_value(v.clone()).map_err(|_| "Invalid render geometry")
+    T::deserialize(v).map_err(|_| "Invalid render geometry")
 }
 fn n(v: &Value) -> Result<f64, &'static str> {
     number(v).ok_or("Invalid render geometry")
@@ -120,6 +120,19 @@ fn draw(
             [x, bottom, u0, v1],
             [right, bottom, u1, v1],
         ];
+        let projected = corners.map(|[x, y, u, v]| {
+            let local_x = x - width / 2.0;
+            let local_y = height / 2.0 - y;
+            let sx = m[0] * local_x + m[2] * local_y + m[4];
+            let sy = m[1] * local_x + m[3] * local_y + m[5];
+            // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
+            [
+                2.0 * (view.cx + sx * view.scale) / size.width - 1.0,
+                1.0 - 2.0 * (view.cy - sy * view.scale) / size.height,
+                u,
+                v,
+            ]
+        });
         let mut vertices = [0.0; 24];
         for (vertex, index) in vertices
             .as_chunks_mut::<4>()
@@ -127,18 +140,7 @@ fn draw(
             .iter_mut()
             .zip([0, 2, 1, 1, 2, 3])
         {
-            let [x, y, u, v] = corners[index];
-            let local_x = x - width / 2.0;
-            let local_y = height / 2.0 - y;
-            let sx = m[0] * local_x + m[2] * local_y + m[4];
-            let sy = m[1] * local_x + m[3] * local_y + m[5];
-            // CSS -> clip coordinates: x'=2*x/width-1, y'=1-2*y/height; texture UV stays top-down.
-            *vertex = [
-                2.0 * (view.cx + sx * view.scale) / size.width - 1.0,
-                1.0 - 2.0 * (view.cy - sy * view.scale) / size.height,
-                u,
-                v,
-            ];
+            *vertex = projected[index];
         }
         patches.push(DrawPatch {
             vertices,
