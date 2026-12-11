@@ -208,7 +208,7 @@ impl Catalog {
         let (gate, range) = match attack.range {
             AttackRange::Random { .. } => (1, "other"),
             AttackRange::Horizontal => (0, "horizontal_row"),
-            AttackRange::Vertical => (0, "vertical_column"),
+            AttackRange::Vertical | AttackRange::VerticalTriple => (0, "vertical_column"),
             AttackRange::Cross => (0, "cross_shape"),
             AttackRange::DiagonalCross => (0, "x_shape"),
             AttackRange::AllEnemies | AttackRange::OneEnemy => (0, "other"),

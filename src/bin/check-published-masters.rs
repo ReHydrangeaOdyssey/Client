@@ -78,7 +78,11 @@ fn check(root: &Path) -> Result<bool, Box<dyn std::error::Error>> {
         let quest: BTreeMap<_, _> = catalog
             .quest_blockers
             .iter()
-            .filter(|(_, blockers)| !blockers.is_empty())
+            .filter(|(_, blockers)| {
+                blockers
+                    .iter()
+                    .any(|reason| !reason.starts_with("blocked_spec:"))
+            })
             .collect();
         let gacha = permanent_gacha_blockers(&catalog);
         if catalog.blockers.is_empty()

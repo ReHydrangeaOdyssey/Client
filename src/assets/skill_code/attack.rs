@@ -6,6 +6,7 @@ pub enum AttackRange {
     OneEnemy,
     Horizontal,
     Vertical,
+    VerticalTriple,
     Cross,
     DiagonalCross,
     Random { minimum: u8, maximum: u8 },
@@ -18,6 +19,7 @@ impl AttackRange {
             "ENEMY_ONE_ATTACK" => Some(Self::OneEnemy),
             "H_LINE" => Some(Self::Horizontal),
             "V_LINE" => Some(Self::Vertical),
+            "V_LINE_3" => Some(Self::VerticalTriple),
             "CROSS" => Some(Self::Cross),
             "X_CROSS" => Some(Self::DiagonalCross),
             _ => Self::random(code.strip_prefix("RND_")?),
@@ -49,7 +51,7 @@ impl AttackRange {
         let supported = if minimum == maximum {
             (3..=7).contains(&minimum)
         } else {
-            (1..=4).contains(&minimum) && maximum == minimum + 3
+            (minimum, maximum) == (1, 2) || (1..=4).contains(&minimum) && maximum == minimum + 3
         };
         supported.then_some(Self::Random { minimum, maximum })
     }
@@ -107,6 +109,9 @@ impl AttackCode {
         use AttackModifier::*;
         use AttackRange::*;
         if self.fixed_damage {
+            if self.range == VerticalTriple {
+                return false;
+            }
             return self.modifier == None
                 && match self.range {
                     Random { minimum, maximum } => minimum == maximum && (3..=5).contains(&minimum),

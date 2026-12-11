@@ -1,12 +1,14 @@
 use super::SkillSource;
 use crate::assets::skill_code::{AttackRange, MainEffect, Stats, SubEffect};
 
-const ATTACK_RATE: [f32; 7] = [1.25, 1.5, 1.85, 2.2, 2.65, 3.1, 3.65];
-const RANDOM_HIT_RATE: [f32; 7] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0];
-const FIXED_DAMAGE: [f32; 7] = [1500.0, 2000.0, 2500.0, 3000.0, 3500.0, 4000.0, 4500.0];
-const STAT_CORRECTION: [f32; 7] = [0.15, 0.30, 0.50, 0.75, 1.00, 1.30, 1.65];
-const RECOVERY_RATE: [f32; 7] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0];
-const REVIVAL_RATE: [f32; 3] = [0.05, 0.25, 0.50];
+const ATTACK_RATE: [f32; 8] = [1.25, 1.5, 1.85, 2.2, 2.65, 3.1, 3.65, 4.2];
+const RANDOM_HIT_RATE: [f32; 8] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.15];
+const FIXED_DAMAGE: [f32; 8] = [
+    1500.0, 2000.0, 2500.0, 3000.0, 3500.0, 4000.0, 4500.0, 5000.0,
+];
+const STAT_CORRECTION: [f32; 8] = [0.15, 0.30, 0.50, 0.75, 1.00, 1.30, 1.65, 2.05];
+const RECOVERY_RATE: [f32; 8] = [0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1.0, 1.0];
+const REVIVAL_RATE: [f32; 4] = [0.05, 0.25, 0.50, 0.75];
 const STATUS_PROBABILITY: [f32; 5] = [0.20, 0.40, 0.60, 0.80, 0.99];
 const DOUBLE_DAMAGE_PROBABILITY: [f32; 5] = [0.10, 0.20, 0.30, 0.40, 0.50];
 
@@ -26,6 +28,9 @@ pub enum AdditionalEffect {
     CancelFriendDebuff,
     SelfBuff { stat: Stats, magnitude: f32 },
     HealSelf { max_hp_rate: f32 },
+    IgnoreDefense,
+    HitStatus { probability: Option<f32> },
+    SelfDamage,
 }
 
 fn level_index(level: Option<u8>) -> usize {
@@ -46,13 +51,15 @@ impl SkillSource {
                     RANDOM_HIT_RATE[level]
                 }
                 MainEffect::Attack(_) => ATTACK_RATE[level],
-                MainEffect::Stat(_) => STAT_CORRECTION[level],
+                MainEffect::Stat(_) | MainEffect::MaxHp => STAT_CORRECTION[level],
                 MainEffect::HealAllFriends | MainEffect::HealMostDamagedFriend => {
                     RECOVERY_RATE[level]
                 }
                 MainEffect::ReviveFriend => REVIVAL_RATE[level],
                 // Next normal attack bonus = 0.35 × (source level - 1).
-                MainEffect::NextNormalAttackDamage => 0.35 * level as f32,
+                MainEffect::NextNormalAttackDamage | MainEffect::NormalAttackDamage => {
+                    0.35 * level as f32
+                }
                 _ => unreachable!("validated effect without a magnitude"),
             }
         });
@@ -78,6 +85,23 @@ impl SkillSource {
                     SubEffect::CancelEnemyBuff => AdditionalEffect::CancelEnemyBuff,
                     SubEffect::CancelFriendAbnormality => AdditionalEffect::CancelFriendAbnormality,
                     SubEffect::CancelFriendDebuff => AdditionalEffect::CancelFriendDebuff,
+                    SubEffect::IgnoreDefense => AdditionalEffect::IgnoreDefense,
+                    SubEffect::RandomStatus => AdditionalEffect::HitStatus {
+                        probability: Some(
+                            STATUS_PROBABILITY[usize::from(
+                                self.probability_level
+                                    .ok_or("Missing hit status probability")?
+                                    .saturating_sub(1),
+                            )],
+                        ),
+                    },
+                    SubEffect::GuaranteedStatus => {
+                        AdditionalEffect::HitStatus { probability: None }
+                    }
+                    SubEffect::PoisonDamage => {
+                        return Err("blocked_spec:SKILL-POISON-DAMAGE".into());
+                    }
+                    SubEffect::SelfDamage => AdditionalEffect::SelfDamage,
                 })
             })
             .collect::<Result<_, _>>()?;

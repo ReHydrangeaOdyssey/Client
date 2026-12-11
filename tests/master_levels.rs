@@ -8,14 +8,15 @@ fn skill(effect: &str, main: &str, probability: &str) -> String {
 
 #[test]
 fn required_skill_levels_start_at_one() {
-    for level in ["1", "7"] {
+    for level in ["1", "7", "8"] {
         assert!(parse_published_csv(&skill("ENEMY_ONE_ATTACK", level, "0")).is_ok());
     }
-    for level in ["", "0", "8"] {
+    for level in ["", "0", "9"] {
         assert!(parse_published_csv(&skill("ENEMY_ONE_ATTACK", level, "0")).is_err());
     }
     assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "3", "0")).is_ok());
-    assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "4", "0")).is_err());
+    assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "4", "0")).is_ok());
+    assert!(parse_published_csv(&skill("FRIEND_ONE_REVIVE", "5", "0")).is_err());
     for level in ["1", "5"] {
         assert!(parse_published_csv(&skill("ENEMY_STATUS_BLIND", "0", level)).is_ok());
     }
@@ -111,6 +112,29 @@ fn unused_skill_levels_preserve_zero_and_blank() {
             if level.is_empty() { None } else { Some(0) }
         );
     }
+}
+
+#[test]
+fn special_hit_status_distinguishes_zero_from_absent_probability() {
+    use reorsg_client::assets::master_source::AdditionalEffect;
+    let input = |effects, probability| {
+        format!(
+            "ID,Name,Description,MainEffect,SubEffect,MainEffectLevel,SubEffectLevel,ProbabilityLevel\n1,,,RND_1_2,{effects},8,0,{probability}\n"
+        )
+    };
+    let skills = parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT", "0")).unwrap();
+    let values = skills[0].battle_values().unwrap();
+    assert_eq!(values.main_value, Some(1.15));
+    assert_eq!(
+        values.sub_effects,
+        [AdditionalEffect::HitStatus {
+            probability: Some(0.2)
+        }]
+    );
+    assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT", "")).is_err());
+    assert!(parse_published_csv(&input("ENEMY_RANDOM_STATUS_INFLICT+DAMAGE_X2", "0")).is_err());
+    let skills = parse_published_csv(&skill("RND_2_5_RAMP", "8", "0")).unwrap();
+    assert_eq!(skills[0].unresolved_rule(), Some("SKILL-RAMP-INPUT"));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # オフライン版の未確定事項
 
-確認した仕様は `aa1616f`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
+確認した仕様は `de252a4`。実装状況と検証結果は[実装状況](implementation-status.md)を参照してください。
 
 ## 仕様から判断できない事項
 
@@ -9,7 +9,9 @@
 | Sceneのドラッグスクロール | ボタン取消の条件にはスクロール成立が含まれますが、ドラッグをスクロールとして確定する条件が未確定です。タップと区別する条件、および成立後に適用する変位を確認する必要があります。 [Scene Asset Manifest](../../Specifications/design/client/scene_asset_manifest.md) |
 | 元ゲーム由来の実素材・名称の供給 | 新規供給経路が未確定です。画像・音声・構造モデルやCharacterの正式名が既存の参照先にない場合に、どこから供給するかを確認する必要があります。 [基本方針](../../Specifications/design/project_policy.md) |
 | 肩書・BGMの追加採用 | 肩書を採用する場合の合成Character IDと配布辞書の対応、複数BGMから曲を明示選択する場合の登録名と切替条件のみ、追加判断が必要です。 [仕様の残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
-| 補助辞書の元ファイル名 | 固定GameAssets `04830d4` の標準配布ビルドは、`js/assets_dict.json` の `Chart.min.js` を `ASSET_DICTIONARY_FILENAME_INVALID` として拒否します。既存の元名規則が補助辞書にも適用されるか、補助辞書だけ拡張子前のピリオドを許容するか、または配布元の辞書を修正するか確認が必要です。 [ローカル保存契約](../../Specifications/design/client/local_asset_storage.md#辞書のファイル名と保存pathの別検証) [開発ツールの出力契約](../../Specifications/design/game/development_tool_output_contract.md) |
+| HIT単位の状態異常の再付与 | 同じ状態への抽選も実行します。既存状態の経過・自然解除カウンタを初期化する条件には判断が必要です。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 段階威力上昇・追加毒ダメージ | RAMPの対象順対応と追加毒ダメージの発動・計算規則には判断が必要です。依存するQuestでは `blocked_spec` を表示します。 [残確認事項](../../Specifications/design/programming/offline_remaining_issues.md) |
+| 上限後の特殊2倍 | 発動資格とCSVコード対応には判断が必要です。CSVの `DAMAGE_X2` は上限前に適用します。 [ダメージ仕様](../../Specifications/specification/game/quest_damage_calculation.md) |
 
 ## 本番データまたは受入資料で確認する事項
 

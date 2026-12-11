@@ -36,8 +36,13 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             sub,
             probability,
         ] = row;
+        let id = crate::serialization::csv::integer(&id)?;
+        let level = |column, value| {
+            crate::serialization::csv::optional_level(value)
+                .map_err(|error| format!("SkillID={id} {column}: {error}"))
+        };
         records.push(SkillSource {
-            id: crate::serialization::csv::integer(&id)?,
+            id,
             name,
             description,
             main_effect,
@@ -46,9 +51,9 @@ pub fn parse_published_csv(text: &str) -> Result<Vec<SkillSource>, String> {
             } else {
                 sub_effect.split('+').map(str::to_owned).collect()
             },
-            main_effect_level: crate::serialization::csv::optional_level(&main)?,
-            sub_effect_level: crate::serialization::csv::optional_level(&sub)?,
-            probability_level: crate::serialization::csv::optional_level(&probability)?,
+            main_effect_level: level("MainEffectLevel", &main)?,
+            sub_effect_level: level("SubEffectLevel", &sub)?,
+            probability_level: level("ProbabilityLevel", &probability)?,
         });
     }
     validate_skills(&records)?;
@@ -77,7 +82,12 @@ pub struct SkillSource {
 
 impl SkillSource {
     pub fn validate(&self) -> Result<(), String> {
-        let error = |column: &str, reason: &str| format!("SkillID={} {column}: {reason}", self.id);
+        let error = |column: &str, reason: &str| {
+            format!(
+                "SkillID={} {column}: {reason} (MainEffect={})",
+                self.id, self.main_effect
+            )
+        };
         if self.id == 0 || self.id == u32::MAX {
             return Err(error("ID", "reserved_id"));
         }
@@ -97,6 +107,9 @@ impl SkillSource {
             }
             requires_sub_level |= effect.requires_level();
             requires_probability |= effect.requires_probability();
+            if effect == SubEffect::RandomStatus && self.probability_level.is_none() {
+                return Err(error("ProbabilityLevel", "required_level_missing"));
+            }
         }
         let main_max = main.maximum_level();
         for (column, value, max) in [
@@ -122,6 +135,27 @@ impl SkillSource {
             return Err(error("ProbabilityLevel", "required_level_missing"));
         }
         Ok(())
+    }
+
+    pub fn unresolved_rule(&self) -> Option<&'static str> {
+        if self.main_effect == "RND_2_5_RAMP" {
+            Some("SKILL-RAMP-INPUT")
+        } else if self
+            .sub_effects
+            .iter()
+            .any(|code| code == "ENEMY_POISON_DAMAGE")
+        {
+            Some("SKILL-POISON-DAMAGE")
+        } else if self
+            .sub_effects
+            .iter()
+            .any(|code| code == "IGNORE_ENEMY_DEF")
+            && !matches!(MainEffect::parse(&self.main_effect), Some(MainEffect::Attack(code)) if !code.fixed_damage)
+        {
+            Some("IGNORE_ENEMY_DEF_REQUIRES_RATE")
+        } else {
+            None
+        }
     }
 }
 

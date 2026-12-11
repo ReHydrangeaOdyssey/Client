@@ -5,8 +5,8 @@ mod stats;
 pub use attack::{AttackCode, AttackModifier, AttackRange};
 pub use stats::{StatCode, StatTarget, Stats};
 
-pub const MAX_EFFECT_LEVEL: u8 = 7;
-const MAX_REVIVE_LEVEL: u8 = 3;
+pub const MAX_EFFECT_LEVEL: u8 = 8;
+const MAX_REVIVE_LEVEL: u8 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Weapon {
@@ -58,6 +58,10 @@ pub enum MainEffect {
     Counter,
     Taunt,
     FollowUpFriend,
+    NormalAttackDamage,
+    MaxHp,
+    StatusImmunity,
+    DamageNullification,
 }
 
 impl MainEffect {
@@ -70,6 +74,10 @@ impl MainEffect {
             "SELF_COUNTER" => Some(Self::Counter),
             "SELF_TAUNT" => Some(Self::Taunt),
             "FOLLOW_UP_FRIEND_ATTACK" => Some(Self::FollowUpFriend),
+            "SELF_BUFF_NORMAL_ATTACK_DAMAGE" => Some(Self::NormalAttackDamage),
+            "SELF_BUFF_MAX_HP" => Some(Self::MaxHp),
+            "SELF_IMMUNE_ENEMY_STATUS_SKILL" => Some(Self::StatusImmunity),
+            "SELF_NULLIFY_RECEIVED_DAMAGE" => Some(Self::DamageNullification),
             _ => None,
         };
         if special.is_some() {
@@ -93,7 +101,12 @@ impl MainEffect {
     pub fn requires_level(self) -> bool {
         !matches!(
             self,
-            Self::Status(_) | Self::Counter | Self::Taunt | Self::FollowUpFriend
+            Self::Status(_)
+                | Self::Counter
+                | Self::Taunt
+                | Self::FollowUpFriend
+                | Self::StatusImmunity
+                | Self::DamageNullification
         )
     }
 
@@ -118,6 +131,11 @@ pub enum SubEffect {
     CancelFriendDebuff,
     SelfBuff(Stats),
     HealSelf,
+    IgnoreDefense,
+    RandomStatus,
+    GuaranteedStatus,
+    PoisonDamage,
+    SelfDamage,
 }
 
 impl SubEffect {
@@ -128,6 +146,11 @@ impl SubEffect {
             "FRIEND_CANCEL_ABNORMAL" => Some(Self::CancelFriendAbnormality),
             "FRIEND_CANCEL_DEBUFF" => Some(Self::CancelFriendDebuff),
             "SELF_HEAL_HP" => Some(Self::HealSelf),
+            "IGNORE_ENEMY_DEF" => Some(Self::IgnoreDefense),
+            "ENEMY_RANDOM_STATUS_INFLICT" => Some(Self::RandomStatus),
+            "ENEMY_STATUS_INFLICT" => Some(Self::GuaranteedStatus),
+            "ENEMY_POISON_DAMAGE" => Some(Self::PoisonDamage),
+            "SELF_DAMAGE" => Some(Self::SelfDamage),
             _ => match Stats::parse(code.strip_prefix("SELF_BUFF_")?)? {
                 Stats::Attack => Some(Self::SelfBuff(Stats::Attack)),
                 Stats::Defense => Some(Self::SelfBuff(Stats::Defense)),
@@ -137,7 +160,10 @@ impl SubEffect {
     }
 
     pub fn requires_level(self) -> bool {
-        matches!(self, Self::SelfBuff(_) | Self::HealSelf)
+        matches!(
+            self,
+            Self::SelfBuff(_) | Self::HealSelf | Self::PoisonDamage
+        )
     }
 
     pub fn requires_probability(self) -> bool {

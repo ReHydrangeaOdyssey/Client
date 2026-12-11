@@ -232,6 +232,13 @@ impl Sources {
                 .get(&member.character_id)
                 .ok_or("Unknown Quest CharacterID")?;
             for id in character.loadout.skill_ids().iter().copied() {
+                if let Some(rule) = self
+                    .skills
+                    .get(&id)
+                    .and_then(|skill| skill.unresolved_rule())
+                {
+                    return Err(format!("blocked_spec:{rule}:SkillID={id}"));
+                }
                 if self.requires_missing_skill_logic(id) {
                     return Err(format!("invalid_skill_quest_logic:missing_skill:{id}"));
                 }

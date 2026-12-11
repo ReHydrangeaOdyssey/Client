@@ -22,7 +22,9 @@ impl SkillSource {
             AttackRange::AllEnemies => (SkillTargetRange::All, None),
             AttackRange::OneEnemy => (SkillTargetRange::Single, None),
             AttackRange::Horizontal => (SkillTargetRange::HorizontalRow, None),
-            AttackRange::Vertical => (SkillTargetRange::VerticalColumn, None),
+            AttackRange::Vertical | AttackRange::VerticalTriple => {
+                (SkillTargetRange::VerticalColumn, None)
+            }
             AttackRange::Cross => (SkillTargetRange::CrossShape, None),
             AttackRange::DiagonalCross => (SkillTargetRange::XShape, None),
             AttackRange::Random { minimum, maximum } => (
