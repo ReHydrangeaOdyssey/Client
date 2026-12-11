@@ -17,11 +17,9 @@ function validate(owner) {
 export function verifyAssetWriterStopped(path = null, operationId = null) {
   return assetWriterTransaction((owner, fresh) => {
     if (owner === undefined && fresh && operationId === null) return {};
-    const state = validate(owner);
-    if (operationId !== null && !state.tickets.some(ticket => ticket.operation_id === operationId))
-      throw unconfirmed();
-    if (state.tickets.some(ticket => ticket.state === "issued" &&
-        (path === null || ticket.paths.includes(path)))) throw unconfirmed();
+    const result = assetPolicy("assetWriterStopped", owner, path, operationId);
+    if (!result.ok) throw unconfirmed(result.error);
+    if (!result.value) throw unconfirmed();
     return {};
   });
 }
@@ -29,11 +27,9 @@ export function verifyAssetWriterStopped(path = null, operationId = null) {
 export function verifyBatchWriterStopped(batch, paths) {
   return assetWriterTransaction((owner, fresh) => {
     if (owner === undefined && fresh) throw unconfirmed();
-    const state = validate(owner);
-    const ticket = state.tickets.find(ticket => ticket.operation_id === batch.operation_id &&
-      ticket.job_id === batch.job_id && ticket.attempt_id === batch.attempt_id &&
-      ticket.state === "drained" && paths.every(path => ticket.paths.includes(path)));
-    if (!ticket || state.tickets.some(ticket => ticket.state === "issued")) throw unconfirmed();
+    const result = assetPolicy("assetBatchWriterStopped", owner, batch, paths);
+    if (!result.ok) throw unconfirmed(result.error);
+    if (!result.value) throw unconfirmed();
     return {};
   });
 }

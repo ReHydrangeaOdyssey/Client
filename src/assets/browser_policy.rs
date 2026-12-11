@@ -205,6 +205,8 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetImportBatch" => super::import_batch::validate(&a[0]),
         "assetRepairOperation" => super::import_repair::validate(&a[0], &a[1]),
         "assetWriterState" => super::writer_state::validate(&a[0]),
+        "assetWriterStopped" => super::writer_state::stopped(&a[0], &a[1], &a[2]),
+        "assetBatchWriterStopped" => super::writer_state::batch_stopped(&a[0], &a[1], &a[2]),
         "assetWriterPaths" => super::writer_state::destination_paths(&a[0]),
         "drainAssetWriterTicket" => super::writer_state::drain(&a[0], &a[1]),
         "jsonByteLimit" => Ok(json!(crate::serialization::json::MAX_JSON_BYTES)),

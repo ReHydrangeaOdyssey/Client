@@ -27,7 +27,46 @@ pub fn validate(record: &Value) -> Result<Value, &'static str> {
     Ok(record.clone())
 }
 
+pub fn stopped(record: &Value, path: &Value, operation: &Value) -> Result<Value, &'static str> {
+    let tickets = validated_tickets(record)?;
+    let known_operation = operation.is_null()
+        || tickets
+            .iter()
+            .any(|ticket| ticket["operation_id"] == *operation);
+    Ok(Value::Bool(
+        known_operation
+            && !tickets.iter().any(|ticket| {
+                ticket["state"] == "issued" && (path.is_null() || covers_path(ticket, path))
+            }),
+    ))
+}
+
+pub fn batch_stopped(record: &Value, batch: &Value, paths: &Value) -> Result<Value, &'static str> {
+    let tickets = validated_tickets(record)?;
+    let paths = paths.as_array().ok_or("Invalid asset writer batch paths")?;
+    let drained = tickets.iter().any(|ticket| {
+        ticket["state"] == "drained"
+            && ticket["operation_id"] == batch["operation_id"]
+            && batch.get("job_id") == ticket.get("job_id")
+            && batch.get("attempt_id") == ticket.get("attempt_id")
+            && paths.iter().all(|path| covers_path(ticket, path))
+    });
+    Ok(Value::Bool(
+        drained && !tickets.iter().any(|ticket| ticket["state"] == "issued"),
+    ))
+}
+
+fn covers_path(ticket: &Value, path: &Value) -> bool {
+    ticket["paths"]
+        .as_array()
+        .is_some_and(|paths| paths.contains(path))
+}
+
 fn validate_record(record: &Value) -> Result<(), &'static str> {
+    validated_tickets(record).map(|_| ())
+}
+
+fn validated_tickets(record: &Value) -> Result<&[Value], &'static str> {
     if record["schema_version"].as_u64() != Some(1)
         || id(&record["writer_epoch"]).is_none()
         || !matches!(
@@ -44,7 +83,7 @@ fn validate_record(record: &Value) -> Result<(), &'static str> {
     for ticket in tickets {
         previous_ticket = validate_ticket(ticket, previous_ticket)?;
     }
-    Ok(())
+    Ok(tickets)
 }
 
 pub fn drain(record: &Value, identity: &Value) -> Result<Value, &'static str> {
