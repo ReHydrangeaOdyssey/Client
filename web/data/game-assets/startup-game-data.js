@@ -1,5 +1,5 @@
 import {boundary, ok} from "../../shared/io.js";
-import {confirmCriticalSceneBindings} from "../../scene/scene-resources.js";
+import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
 import {CHARACTER_FALLBACK} from "./asset-source.js";
 

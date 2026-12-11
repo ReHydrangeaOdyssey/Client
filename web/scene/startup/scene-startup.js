@@ -1,13 +1,13 @@
-import {AudioSystem} from "../audio/audio-system.js";
-import {verifyTrialAudio} from "../audio/trial-audio.js";
-import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../data/game-assets/game-data-diagnostics.js";
-import {WebGLRenderer} from "../graphics/webgl-renderer.js";
-import {boundary, fail, ok} from "../shared/io.js";
-import {userError} from "../shared/user-error.js";
-import {onlineFormationEntryMessages} from "./gameplay-entry.js";
-import {SceneAssets} from "./scene-assets.js";
-import {SceneRuntime} from "./scene-runtime.js";
-import {SceneView} from "./scene-view.js";
+import {AudioSystem} from "../../audio/audio-system.js";
+import {verifyTrialAudio} from "../../audio/trial-audio.js";
+import {audioErrorMessages, sceneDataMessages, writerStopMessage} from "../../data/game-assets/game-data-diagnostics.js";
+import {WebGLRenderer} from "../../graphics/webgl-renderer.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {userError} from "../../shared/user-error.js";
+import {onlineFormationEntryMessages} from "../gameplay-entry.js";
+import {SceneAssets} from "../scene-assets.js";
+import {SceneRuntime} from "../scene-runtime.js";
+import {SceneView} from "../scene-view.js";
 
 export async function prepareSceneRuntime(wasm, distribution, {
   onAudio, onView, createAssets = options => new SceneAssets(options), trial = false, core,

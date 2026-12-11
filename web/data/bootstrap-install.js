@@ -12,7 +12,7 @@ import {requireSettledAssetOperations} from "./storage/asset-operation-guard.js"
 import {requestBuildWorker} from "./distribution/distribution-worker.js";
 import {verifyBuildDictionaryCompatibility} from "./dictionary/build-dictionary-compatibility.js";
 import {reportError} from "../shared/error-log.js";
-import {displayInitialProgressScene} from "../scene/initial-progress-scene.js";
+import {displayInitialProgressScene} from "../scene/startup/initial-progress-scene.js";
 
 export {repairInstalledBuild, prepareReplacementBuild} from "./client-build/bootstrap-build-recovery.js";
 

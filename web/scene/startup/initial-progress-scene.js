@@ -1,9 +1,9 @@
-import {AudioSystem} from "../audio/audio-system.js";
-import {WebGLRenderer} from "../graphics/webgl-renderer.js";
-import {boundary, fail, ok} from "../shared/io.js";
-import {SceneAssets} from "./scene-assets.js";
-import {SceneRuntime} from "./scene-runtime.js";
-import {SceneView} from "./scene-view.js";
+import {AudioSystem} from "../../audio/audio-system.js";
+import {WebGLRenderer} from "../../graphics/webgl-renderer.js";
+import {boundary, fail, ok} from "../../shared/io.js";
+import {SceneAssets} from "../scene-assets.js";
+import {SceneRuntime} from "../scene-runtime.js";
+import {SceneView} from "../scene-view.js";
 
 const PREVIEW_RENDER_FAILURES = new Set([
   "GRAPHICS_INTERRUPTED", "GRAPHICS_RESTORE_FAILED", "GRAPHICS_DRAW_FAILED", "SCENE_ANIMATION_FAILED",

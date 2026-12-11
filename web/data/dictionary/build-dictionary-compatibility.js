@@ -1,6 +1,6 @@
 import {assetPathKeys, assetPolicy, fail, fetchBytes, ok} from "../../shared/io.js";
 import {SceneAssets} from "../../scene/scene-assets.js";
-import {confirmCriticalSceneBindings} from "../../scene/scene-resources.js";
+import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
 import {staticInventory, verifiedBytes, verifyCachedStaticFile} from "../distribution/distribution-files.js";
 import {isOptionalScene} from "../distribution/distribution-plan.js";
 

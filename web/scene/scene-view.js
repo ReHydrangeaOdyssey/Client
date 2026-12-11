@@ -6,7 +6,7 @@ import {fail, ok} from "../shared/io.js";
 import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio,
   prepareSceneBgm, switchSceneBgm} from "./scene-audio.js";
 import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
-export {confirmCriticalSceneFiles} from "./scene-resources.js";
+export {confirmCriticalSceneFiles} from "./startup/critical-assets.js";
 
 export class SceneView {
   #destroyed = false;

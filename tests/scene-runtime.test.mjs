@@ -9,7 +9,7 @@ import {readFile} from "node:fs/promises";
 import {runInNewContext} from "node:vm";
 import {webcrypto, createHash} from "node:crypto";
 import {SceneRuntime} from "../web/scene/scene-runtime.js";
-import {displayInitialProgressScene} from "../web/scene/initial-progress-scene.js";
+import {displayInitialProgressScene} from "../web/scene/startup/initial-progress-scene.js";
 import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/legacy-import/asset-import-results.js";
 import {createAssetImportScreen} from "../web/data/legacy-import/asset-import-screen.js";
 import {describeImportInterruption, importPausedMessage} from "../web/data/legacy-import/asset-import-errors.js";

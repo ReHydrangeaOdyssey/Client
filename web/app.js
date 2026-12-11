@@ -1,7 +1,7 @@
 import {ServerRuntime} from "./api/server-runtime.js";
 import {installSettingsPanel} from "./settings/settings-panel.js";
 import {installSceneRetry} from "./scene/scene-retry.js";
-import {prepareSceneRuntime} from "./scene/scene-startup.js";
+import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
 import {prepareStartupBuild} from "./data/startup/startup-build.js";
 import {boundary, fail, ok} from "./shared/io.js";
 import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
