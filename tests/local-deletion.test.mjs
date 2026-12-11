@@ -225,7 +225,7 @@ import {importDirectFiles, placeReadyImports, resumeImportFiles, stageImportFile
 import {placeWaitingAssetJob} from "../web/data/legacy-import/asset-ready-placement.js";
 import {stageImportPayloads} from "../web/data/legacy-import/asset-import-payloads.js";
 import {readAssetVerification, recordAssetVerification} from "../web/data/storage/asset-verification.js";
-import {streamZipEntry} from "../web/data/legacy-import/asset-import-zip.js";
+import {streamZipEntry} from "../web/data/legacy-import/input/asset-import-zip.js";
 import {SceneAssets} from "../web/scene/scene-assets.js";
 import {trackDestinationWrites, verifyAssetWriterStopped} from "../web/data/storage/asset-writer-state.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "../web/data/storage/offline-store.js";

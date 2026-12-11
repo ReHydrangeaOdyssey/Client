@@ -1,4 +1,4 @@
-import {userError} from "../../shared/user-error.js";
+import {userError} from "../../../shared/user-error.js";
 import {countImportDirectory, selectedFiles} from "./asset-import-directory.js";
 import {streamZipEntry} from "./asset-import-zip.js";
 

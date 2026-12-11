@@ -1,6 +1,6 @@
-import {allocateLocalId} from "../storage/offline-store.js";
-import {opfsDirectory} from "../../shared/io.js";
-import {rustCore} from "../../shared/rust-core.js";
+import {allocateLocalId} from "../../storage/offline-store.js";
+import {opfsDirectory} from "../../../shared/io.js";
+import {rustCore} from "../../../shared/rust-core.js";
 
 function metadata(method, bytes = new Uint8Array(), ...args) {
   const result = JSON.parse(rustCore().zip_import_metadata(method, bytes, JSON.stringify(args)));

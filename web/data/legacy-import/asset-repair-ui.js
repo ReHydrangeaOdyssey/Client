@@ -1,7 +1,7 @@
 import {boundary} from "../../shared/io.js";
 import {userError} from "../../shared/user-error.js";
-import {countImportDirectory, selectedFiles} from "./asset-import-directory.js";
-import {readZipEntries, withZipEntry} from "./asset-import-zip.js";
+import {countImportDirectory, selectedFiles} from "./input/asset-import-directory.js";
+import {readZipEntries, withZipEntry} from "./input/asset-import-zip.js";
 import {repairCommittedImportedAssets} from "./asset-operation-recovery.js";
 
 export function installAssetRepairControls({

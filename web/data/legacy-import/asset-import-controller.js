@@ -2,7 +2,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, isPlacedImportResult, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../../shared/io.js";
-import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-directory.js";
+import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-candidate-names.js";
 import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
