@@ -1,5 +1,4 @@
 import {rustCore} from "../shared/rust-core.js";
-import {validatePcm} from "./decoded-audio.js";
 
 export async function verifyTrialAudio(data, assets) {
   const {bytes, hash} = await assets.bytes(data.file);
@@ -7,8 +6,11 @@ export async function verifyTrialAudio(data, assets) {
   try {
     const sampleRate = stream.sample_rate();
     const channels = stream.channel_count();
-    validatePcm(stream.pull_pcm(), sampleRate);
+    stream.validate_next_pcm();
     return {hash, sampleRate, channels};
+  } catch (error) {
+    if (error === "Invalid worker PCM") throw new Error(error);
+    throw error;
   } finally {
     stream.free();
   }

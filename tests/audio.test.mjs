@@ -274,9 +274,8 @@ test("permission-pending BGM keeps its prepared PCM until unlock or replacement"
 test("trial audio validates decoded PCM without opening the persistent key cache", async t => {
   t.after(() => setRustCore(core));
   let freed = 0;
-  let pcm = new Float32Array([0.1, -0.1]);
+  let invalid = false;
   setRustCore({
-    validate_audio_pcm(samples, rate) { return samples.length === 2 && rate === 22_050; },
     HcaStream:class {
       constructor(bytes, key, subkey) {
         assert.deepEqual([...bytes], [1, 2, 3]);
@@ -285,7 +284,9 @@ test("trial audio validates decoded PCM without opening the persistent key cache
       }
       sample_rate() { return 22_050; }
       channel_count() { return 2; }
-      pull_pcm() { return pcm; }
+      validate_next_pcm() {
+        if (invalid) throw "Invalid worker PCM";
+      }
       free() { freed++; }
     },
   });
@@ -295,7 +296,7 @@ test("trial audio validates decoded PCM without opening the persistent key cache
   }};
   const input = {file:"./assets/bgm/title.hca"};
   assert.deepEqual(await verifyTrialAudio(input, source), {hash:"verified", sampleRate:22_050, channels:2});
-  pcm = new Float32Array();
+  invalid = true;
   await assert.rejects(verifyTrialAudio(input, source), /Invalid worker PCM/);
   assert.equal(freed, 2);
 });
