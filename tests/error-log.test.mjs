@@ -1055,7 +1055,11 @@ test("Bootstrap cancels initial acquisition and waits for an explicit retry of t
 });
 
 test("first Build installation reconciles a lost adoption reply against the stored generation", async () => {
-  const source = await readFile(new URL("../web/data/bootstrap-install.js", import.meta.url), "utf8");
+  const sources = await Promise.all([
+    readFile(new URL("../web/data/dictionary/initial-build-dictionary.js", import.meta.url), "utf8"),
+    readFile(new URL("../web/data/bootstrap-install.js", import.meta.url), "utf8"),
+  ]);
+  const source = sources.join("\n");
   const script = source.replace(/^(?:import |export \{).*;\r?$/gm, "").replace(/^export /gm, "");
   const id = 7, hash = "a".repeat(64), dictionaryHash = "b".repeat(64);
   const dictionary = {generation_id:3, manifest_sha256:dictionaryHash};

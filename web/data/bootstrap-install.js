@@ -3,7 +3,8 @@ import {setRustCore} from "../shared/rust-core.js";
 import {boundary, fail, ok} from "../shared/io.js";
 import {readFixedClientBuild} from "./client-build/client-build-manifests.js";
 import {stageClientBuild} from "./client-build/client-build-candidate.js";
-import {checkDictionaryRelease, clearInitialDictionaryCache, stageDictionaryRelease} from "./dictionary/dictionary-release.js";
+import {clearInitialDictionaryCache} from "./dictionary/dictionary-release.js";
+import {stageInitialBuildDictionary} from "./dictionary/initial-build-dictionary.js";
 import {checkedDictionaryReplacement} from "./dictionary/dictionary-activation.js";
 import {syncDictionaryPointer} from "./dictionary/dictionary-pointer.js";
 import {ASSET_STORAGE_WRITE_LOCKS, withLocks} from "./storage/offline-store.js";
@@ -28,39 +29,11 @@ export async function installFirstBuild({id, hash, onProgress, progressCanvas, s
     const published = await readFixedClientBuild({id, manifestHash:hash}, signal, scope);
     signal?.throwIfAborted();
     if (!published.ok) return published;
-    const matchesStage = stage => stage?.phase === "staged" && stage.id === id && stage.manifestHash === hash;
-    if (!matchesStage(state.initialStage))
-      return {...fail("初回取得のBuildを確認できませんでした。起動用データを再確認してください。"),
-        diagnostic:"invalid_initial_stage"};
-    const release = await checkDictionaryRelease(signal, state.initialStage.dictionary, scope);
-    signal?.throwIfAborted();
-    if (!release.ok) return release;
-    if (!published.value.generation.supported_dictionary_schema_versions.includes(release.value.manifest.dictionary_schema_version))
-      return fail("このClient Buildに対応する素材辞書が公開されていません。");
-    if (!state.initialStage.dictionary) {
-      const dictionary = {version:release.value.manifest.dictionary_version, hash:release.value.hash};
-      const saved = await reorsgClientBuildState(current => {
-        if (!current.active && matchesStage(current.initialStage) && !current.initialStage.dictionary)
-          return {...current, initialStage:{...current.initialStage, dictionary}};
-      });
-      if (saved.active || !matchesStage(saved.initialStage) || saved.initialStage.dictionary?.hash !== dictionary.hash)
-        return fail("初回取得の辞書世代が変更されました。");
-    }
-    signal?.throwIfAborted();
-    const staged = await stageDictionaryRelease(release.value, {onProgress, signal, initialScope:scope,
-      initialGenerationId:state.initialStage.dictionary?.generation_id});
+    const staged = await stageInitialBuildDictionary({
+      id, hash, scope, initialStage:state.initialStage, onProgress, signal,
+      supportedSchemas:published.value.generation.supported_dictionary_schema_versions,
+    });
     if (!staged.ok) return staged;
-    if (matchesStage(state.initialStage)) {
-      const generationId = staged.value.generation.generationId;
-      const saved = await reorsgClientBuildState(current => {
-        const dictionary = current.initialStage?.dictionary;
-        if (!current.active && matchesStage(current.initialStage) && dictionary?.hash === staged.value.hash)
-          return {...current, initialStage:{...current.initialStage, dictionary:{...dictionary, generation_id:generationId}}};
-      });
-      if (saved.active || !matchesStage(saved.initialStage) ||
-          saved.initialStage.dictionary?.generation_id !== generationId)
-        return fail("初回取得の辞書世代が変更されました。");
-    }
     signal?.throwIfAborted();
     return withLocks(ASSET_STORAGE_WRITE_LOCKS, async () => {
       await requireSettledAssetOperations();
