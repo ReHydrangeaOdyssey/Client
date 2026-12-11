@@ -37,6 +37,28 @@ pub fn animation_assets(method: &str, input: &str) -> String {
 }
 
 #[wasm_bindgen]
+pub struct AnimationDependencyCore(
+    Result<crate::assets::browser_policy::DependencyResolver, &'static str>,
+);
+
+#[wasm_bindgen]
+impl AnimationDependencyCore {
+    #[wasm_bindgen(constructor)]
+    pub fn new(base: &str, paths: Vec<String>) -> Self {
+        Self(crate::assets::browser_policy::DependencyResolver::new(
+            base,
+            paths.iter().map(String::as_str).collect(),
+        ))
+    }
+
+    pub fn resolve(&self, reference: &str) -> String {
+        crate::serialization::value::response(
+            crate::assets::browser_policy::DependencyResolver::lookup(&self.0, reference),
+        )
+    }
+}
+
+#[wasm_bindgen]
 #[derive(Default)]
 pub struct AnimationSpriteCore(crate::presentation::animation_assets::AnimationSpriteIndex);
 

@@ -47,36 +47,69 @@ fn dependency_search_folders(base: &str, paths: &BTreeSet<&str>) -> BTreeSet<Str
 }
 
 pub fn resolve(reference: &str, base: &str, paths: &[Value]) -> Result<Value, &'static str> {
+    let reference = checked_reference(reference)?;
+    let paths = paths
+        .iter()
+        .map(|p| p.as_str().ok_or("Invalid dependency path"))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    DependencyResolver::new(base, paths)?.resolve_checked(&reference)
+}
+
+fn checked_reference(reference: &str) -> Result<String, &'static str> {
     let reference = reference.replace('\\', "/");
     if !local_path(&reference) || reference.chars().any(char::is_control) {
         return Err("Unsafe dependency reference");
     }
-    let paths: BTreeSet<&str> = paths
-        .iter()
-        .map(|p| p.as_str().ok_or("Invalid dependency path"))
-        .collect::<Result<_, _>>()?;
-    let mut canonical = BTreeMap::new();
-    for path in &paths {
-        if canonical.insert(asset_path_key(path), *path).is_some() {
-            return Err("Ambiguous animation dependency");
-        }
-    }
-    let folders = dependency_search_folders(base, &paths);
-    for part in [
-        reference.as_str(),
-        reference.rsplit('/').next().unwrap_or_default(),
-    ] {
-        let mut matches = folders.iter().filter_map(|folder| {
-            canonical
-                .get(asset_path_key(&format!("{folder}{part}")).as_ref())
-                .copied()
-        });
-        if let Some(path) = matches.next() {
-            if matches.next().is_some() {
+    Ok(reference)
+}
+
+pub(crate) struct DependencyResolver {
+    canonical: BTreeMap<String, String>,
+    folders: BTreeSet<String>,
+}
+
+impl DependencyResolver {
+    pub(crate) fn new(base: &str, paths: BTreeSet<&str>) -> Result<Self, &'static str> {
+        let mut canonical = BTreeMap::new();
+        for path in &paths {
+            if canonical
+                .insert(asset_path_key(path).into_owned(), (*path).to_owned())
+                .is_some()
+            {
                 return Err("Ambiguous animation dependency");
             }
-            return Ok(json!(path));
         }
+        Ok(Self {
+            canonical,
+            folders: dependency_search_folders(base, &paths),
+        })
     }
-    Ok(Value::Null)
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn lookup(
+        resolver: &Result<Self, &'static str>,
+        reference: &str,
+    ) -> Result<Value, &'static str> {
+        let reference = checked_reference(reference)?;
+        resolver
+            .as_ref()
+            .map_err(|error| *error)?
+            .resolve_checked(&reference)
+    }
+
+    fn resolve_checked(&self, reference: &str) -> Result<Value, &'static str> {
+        for part in [reference, reference.rsplit('/').next().unwrap_or_default()] {
+            let mut matches = self.folders.iter().filter_map(|folder| {
+                self.canonical
+                    .get(asset_path_key(&format!("{folder}{part}")).as_ref())
+            });
+            if let Some(path) = matches.next() {
+                if matches.next().is_some() {
+                    return Err("Ambiguous animation dependency");
+                }
+                return Ok(json!(path));
+            }
+        }
+        Ok(Value::Null)
+    }
 }

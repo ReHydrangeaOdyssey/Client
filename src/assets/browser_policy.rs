@@ -14,6 +14,8 @@ mod paths;
 mod release_manifests;
 mod settings;
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) use dependency::DependencyResolver;
 pub use dependency::resolve;
 pub use dictionary::{AudioDictionary, AudioReferenceKind, dictionary, voice_reference};
 use dictionary::{audio_reference, export_json_dictionary};

@@ -14,18 +14,26 @@ function readPlan(response) {
 }
 export class AnimationDependencies {
   #atlases = new Map();
+  #paths = new Set();
+  #dependencyResolver;
   #spriteIndex;
-  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.images=new Map();this.paths=new Set();this.structureAtlases=[];this.checked=new Set();}
+  constructor(file,assets,inspect=false,signal){this.file=file;this.assets=assets;this.inspect=inspect;this.signal=signal;this.images=new Map();this.structureAtlases=[];this.checked=new Set();}
   async initialize(){
     for (const ext of ["plist","png","jpg"]) {
       this.signal?.throwIfAborted();
-      for (const path of await this.assets.paths(ext,true)) this.paths.add("./assets/"+path);
+      for (const path of await this.assets.paths(ext,true)) this.#paths.add("./assets/"+path);
     }
+    this.#dependencyResolver?.free();
+    this.#dependencyResolver = undefined;
   }
   resolve(reference, base = this.file) {
-    const result = assetPolicy("resolve", reference, base, [...this.paths]);
-    if (!result.ok) throw new Error(result.error);
-    return result.value;
+    if (base !== this.file || typeof reference !== "string") {
+      const result = assetPolicy("resolve", reference, base, [...this.#paths]);
+      if (!result.ok) throw new Error(result.error);
+      return result.value;
+    }
+    this.#dependencyResolver ??= new (rustCore().AnimationDependencyCore)(base, [...this.#paths]);
+    return readPlan(this.#dependencyResolver.resolve(reference));
   }
   async atlas(path) {
     this.signal?.throwIfAborted();
@@ -79,6 +87,8 @@ export class AnimationDependencies {
     this.checked.add(file);
   }
   dispose(){
+    this.#dependencyResolver?.free();
+    this.#dependencyResolver = undefined;
     this.#spriteIndex?.free();
     this.#spriteIndex = undefined;
     for(const atlas of this.#atlases.values())atlas.dispose?.();

@@ -219,10 +219,13 @@ test("Rust plist adapters decode binary values and atlas geometry", () => {
   assert.equal(parsed.value[0][1].oy, 2);
 });
 
-test("asset adapters expose validated paths and resolve texture dependencies", () => {
+test("asset adapters expose validated paths and resolve texture dependencies", async () => {
   assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
   assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
-  const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{});
-  deps.paths.add("./assets/unit/textures/hero.png");
+  const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{
+    async paths(ext) { return ext === "png" ? ["unit/textures/hero.png"] : []; },
+  });
+  await deps.initialize();
   assert.equal(deps.resolve("hero.png"),"./assets/unit/textures/hero.png");
+  deps.dispose();
 });
