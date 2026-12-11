@@ -4,6 +4,7 @@ import test from "node:test";
 import {demuxUsm, utfTable} from "../web/video/usm-demux.js";
 import {vp9Frames, h264Packet, inspectVideoPacket} from "../web/video/usm-video-codec.js";
 import {unmaskVideo} from "../web/video/usm-video-mask.js";
+import {createUsmPacketReader} from "../web/video/usm-packet-reader.js";
 
 function table(fields) {
   const entries = Object.entries(fields), strings = new TextEncoder().encode(entries.map(([name]) => name + "\0").join(""));
@@ -37,6 +38,8 @@ test("Rust demux reads metadata and packet extents through Blob adapter", async 
   assert.equal(source.firstMaskedPacket, null);
   const p = source.video.packets[0];
   assert.deepEqual(new Uint8Array(await source.blob.slice(p.start,p.end).arrayBuffer()), Uint8Array.of(0x80));
+  assert.deepEqual(await createUsmPacketReader(source, null)(0),
+    {frames:[{timestamp:0,type:"key",data:Uint8Array.of(0x80)}]});
   const below = chunk("@SFV", 0, new Uint8Array(0x23f));
   const eligible = chunk("@SFV", 0, new Uint8Array(0x240));
   assert.equal((await demuxUsm(new Blob([prefix, header, below, packet, eligible, eligible]))).firstMaskedPacket, 2);
