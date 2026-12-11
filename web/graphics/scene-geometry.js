@@ -6,13 +6,19 @@ export function renderGeometry(method, ...args) {
   return result.value;
 }
 
+// Two triangles per patch, three vertices per triangle, and four floats per vertex.
+const PATCH_VERTEX_FLOATS = 2 * 3 * 4;
+
 export function renderDrawGeometry(...args) {
   const plan = rustCore().render_draw_geometry(JSON.stringify(args));
   if (!plan) return null;
   const [metadata, vertices] = plan;
   const [scissor, patches] = JSON.parse(metadata);
-  return {scissor, patches:patches.map(([tiled, uv], index) =>
-    ({tiled, uv, vertices:vertices[index]}))};
+  return {scissor, patches:patches.map(([tiled, uv], index) => {
+    const start = index * PATCH_VERTEX_FLOATS;
+    const buffer = patches.length === 1 ? vertices : vertices.subarray(start, start + PATCH_VERTEX_FLOATS);
+    return {tiled, uv, vertices:buffer};
+  })};
 }
 
 function geometry(method, args) {

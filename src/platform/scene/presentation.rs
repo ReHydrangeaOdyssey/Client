@@ -204,20 +204,21 @@ pub fn render_draw_geometry(input: &str) -> Result<JsValue, JsValue> {
     else {
         return Ok(JsValue::NULL);
     };
-    let buffers = js_sys::Array::new();
+    let mut vertices = Vec::with_capacity(plan.patches.len());
     let mut metadata = Vec::with_capacity(plan.patches.len());
     for patch in plan.patches {
         // JSON represented non-finite vertices as null, which Float32Array converted to zero.
-        let vertices = patch
-            .vertices
-            .map(|value| if value.is_finite() { value as f32 } else { 0.0 });
+        vertices.push(
+            patch
+                .vertices
+                .map(|value| if value.is_finite() { value as f32 } else { 0.0 }),
+        );
         metadata.push((patch.tiled, patch.uv));
-        buffers.push(js_sys::Float32Array::from(vertices.as_slice()).as_ref());
     }
     let result = js_sys::Array::new();
     result.push(&JsValue::from_str(
         &serde_json::json!([plan.scissor, metadata]).to_string(),
     ));
-    result.push(buffers.as_ref());
+    result.push(js_sys::Float32Array::from(vertices.as_flattened()).as_ref());
     Ok(result.into())
 }
