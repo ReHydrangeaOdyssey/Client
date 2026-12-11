@@ -7,7 +7,7 @@ import {cacheDistributionManifest, manifestPlacementInput, storeStaticFile} from
 import {checkPublishedClientBuild} from "./client-build-manifests.js";
 import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
 import {buildStorageParts} from "./client-build-storage.js";
-import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-scenes.js";
+import {INITIAL_PROGRESS_SCENE, SCENE_INDEX, isOptionalScene} from "../distribution/distribution-plan.js";
 import {prepareFile} from "./staging/build-file.js";
 import {prepareManagedAssets} from "./staging/managed-assets.js";
 

@@ -5,7 +5,7 @@ import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
 import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
 import {buildStorageParts} from "../client-build/client-build-storage.js";
 import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
-import {distributionDownloadPlan} from "./distribution-scenes.js";
+import {distributionDownloadPlan} from "./distribution-plan.js";
 
 export async function collectDistributionFiles({
   files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
