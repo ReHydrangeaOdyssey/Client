@@ -54,38 +54,79 @@ pub(super) fn from_sources(sources: &Sources) -> HealingAbilities {
 
 impl RestoredWave {
     pub(super) fn evaluate_knockout_abilities(&mut self, fallen: u32, side: Side) {
-        let (roster, opponents) = self.roster.sides_mut(side);
-        if let Some(holder) = roster
+        self.evaluate_knockout(fallen, side, None)
+            .expect("knockout without a counter cannot fail");
+    }
+
+    pub(super) fn evaluate_knockout(
+        &mut self,
+        fallen: u32,
+        side: Side,
+        normal: Option<(&super::NormalAction, &Sources)>,
+    ) -> Result<Option<super::normal_counter::NormalCounterResult>, game_logic::Error> {
+        let Some(holder) = self
+            .roster
+            .combatants(side)
             .iter()
             .position(|placed| placed.instance_id == fallen)
-        {
-            for slot in 0..roster[holder].battle.actor.ability_states.len() {
-                let state = &mut roster[holder].battle.actor.ability_states[slot];
-                if let Some(&correction) = self.knockout_stats.get(&state.ability_id) {
-                    if !state.activated_this_turn
-                        && self.controls.random.probability(correction.probability)
-                    {
-                        state.activated_this_turn = true;
-                        state.activation_count = state.activation_count.saturating_add(1);
-                        let targets = if correction.friend {
-                            &mut *roster
-                        } else {
-                            &mut *opponents
-                        };
-                        correction.apply(targets, &mut self.controls.random);
-                    }
-                } else {
-                    apply_heals(
-                        roster,
-                        holder,
-                        slot..slot + 1,
-                        true,
-                        &self.healing_abilities,
-                        &mut self.controls.random,
-                        &mut self.action_heals,
-                    );
-                }
+        else {
+            return Ok(None);
+        };
+        let states = &self.roster.combatants(side)[holder]
+            .battle
+            .actor
+            .ability_states;
+        let counter_slot = normal.and_then(|(_, sources)| {
+            states.iter().position(|state| {
+                sources
+                    .abilities
+                    .get(&state.ability_id)
+                    .is_some_and(|source| {
+                        source.effect == "SELF_COUNTER"
+                            && source.condition == "ON_SELF_KO"
+                            && !state.activated_this_turn
+                            && state.activation_count < u32::MAX
+                    })
+            })
+        });
+        let mut counter = None;
+        for slot in 0..states.len() {
+            if let Some((action, sources)) = normal.filter(|_| counter_slot == Some(slot)) {
+                counter = self.resolve_counter(
+                    action,
+                    fallen,
+                    super::normal_counter::CounterKind::Knockout(slot),
+                    sources,
+                )?;
+            } else {
+                self.evaluate_knockout_slot(side, holder, slot);
             }
+        }
+        Ok(counter)
+    }
+
+    fn evaluate_knockout_slot(&mut self, side: Side, holder: usize, slot: usize) {
+        let (roster, opponents) = self.roster.sides_mut(side);
+        let state = &mut roster[holder].battle.actor.ability_states[slot];
+        if let Some(&correction) = self.knockout_stats.get(&state.ability_id) {
+            if !state.activated_this_turn
+                && self.controls.random.probability(correction.probability)
+            {
+                state.activated_this_turn = true;
+                state.activation_count = state.activation_count.saturating_add(1);
+                let targets = if correction.friend { roster } else { opponents };
+                correction.apply(targets, &mut self.controls.random);
+            }
+        } else {
+            apply_heals(
+                roster,
+                holder,
+                slot..slot + 1,
+                true,
+                &self.healing_abilities,
+                &mut self.controls.random,
+                &mut self.action_heals,
+            );
         }
     }
 

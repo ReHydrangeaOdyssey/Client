@@ -14,22 +14,31 @@ pub(super) fn roll(
     sources: &Sources,
     random: &mut Random,
 ) -> Option<usize> {
-    let (index, state, source) =
-        actor
-            .ability_states
-            .iter()
-            .enumerate()
-            .find_map(|(index, state)| {
-                let source = sources.abilities.get(&state.ability_id)?;
-                (source.effect == effect && source.condition == condition)
-                    .then_some((index, state, source))
-            })?;
-    let values = source.battle_values()?;
-    if state.activated_this_turn || state.activation_count >= values.max_activations {
-        return None;
-    }
-    let probability = values.probability_if_required?;
-    random.probability(probability).then_some(index)
+    let (index, source) = actor
+        .ability_states
+        .iter()
+        .enumerate()
+        .find_map(|(index, state)| {
+            let source = sources.abilities.get(&state.ability_id)?;
+            (source.effect == effect && source.condition == condition).then_some((index, source))
+        })?;
+    roll_slot(actor, index, source, random).then_some(index)
+}
+
+pub(super) fn roll_slot(
+    actor: &CharacterBattle,
+    slot: usize,
+    source: &crate::assets::ability_source::AbilitySource,
+    random: &mut Random,
+) -> bool {
+    let state = &actor.ability_states[slot];
+    source.battle_values().is_some_and(|values| {
+        !state.activated_this_turn
+            && state.activation_count < values.max_activations
+            && values
+                .probability_if_required
+                .is_some_and(|rate| random.probability(rate))
+    })
 }
 
 pub(super) fn evaluate(

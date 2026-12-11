@@ -420,15 +420,14 @@ impl RestoredWave {
             .active_normal
             .as_ref()
             .is_some_and(|active| active.pursuit_succeeded.contains(&original_target_instance));
-        let counter = if !pursued {
+        let counter = if immediate_knockout {
+            self.record_ally_ko(target_instance, target_side);
+            self.evaluate_knockout(target_instance, target_side, Some((action, sources)))?
+        } else if !pursued {
             self.resolve_normal_counter(action, original_target_instance, sources)?
         } else {
             None
         };
-        if immediate_knockout {
-            self.record_ally_ko(target_instance, target_side);
-            self.evaluate_knockout_abilities(target_instance, target_side);
-        }
         Ok(NormalHitResult {
             target_instance,
             original_target_instance,

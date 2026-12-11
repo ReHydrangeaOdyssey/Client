@@ -1712,6 +1712,45 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
             .unwrap()
             .is_empty()
     );
+    let knockout_sources = reorsg_client::assets::ability_source::parse(
+        "ID,Name,Description,Effect,Condition,EffectLevel,Attribute\n75,KO Counter,,SELF_COUNTER,ON_SELF_KO,5,\n",
+    ).unwrap();
+    sources.abilities.extend(knockout_sources);
+    let mut reacted = false;
+    for seed in 0..20 {
+        let mut attempt = reorsg_client::quest::checkpoint::restore_wave(
+            &saved,
+            &two_waves.to_string(),
+            &two_meta.to_string(),
+            &sources,
+            11,
+            22,
+        )
+        .unwrap();
+        attempt.advance_wait(1.5).unwrap();
+        assert_eq!(attempt.register_normal_action(None).unwrap(), Some(3));
+        let knockout_action = attempt.take_normal_action().unwrap().unwrap();
+        let holder = &mut attempt.roster.allies[0].battle.actor;
+        holder.hp.current_hp = 1.0;
+        holder.ability_states[0] = game_logic::model::AbilityBattleState {
+            ability_id: 75,
+            ..Default::default()
+        };
+        attempt.controls.random = game_logic::pseudorandom::Random::from_state(seed);
+        let hit = attempt
+            .apply_normal_hit(&knockout_action, 1, NormalHitModifiers::default(), &sources)
+            .unwrap();
+        assert!(hit.knocked_out);
+        if let Some(counter) = hit.counter {
+            assert_eq!((counter.attacker_instance, counter.target_instance), (1, 3));
+            let actor = &attempt.roster.allies[0].battle.actor;
+            assert_eq!(actor.hp.current_hp, 0.0);
+            assert_eq!(actor.ability_states[0].activation_count, 1);
+            reacted = true;
+            break;
+        }
+    }
+    assert!(reacted);
     assert_eq!(
         round_trip.controls.random.state(),
         transition.controls.random.state()

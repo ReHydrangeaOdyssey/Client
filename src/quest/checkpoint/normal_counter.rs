@@ -25,6 +25,7 @@ pub type NormalCounterResult = SecondaryHitResult;
 pub(super) enum CounterKind {
     Ordinary,
     Evasion,
+    Knockout(usize),
 }
 
 impl RestoredWave {
@@ -72,16 +73,31 @@ impl RestoredWave {
             .iter_mut()
             .find(|placed| placed.instance_id == defender_id)
             .ok_or(Error::InvalidFormation)?;
-        if attacker.battle.actor.hp.current_hp <= 0.0 || defender.battle.actor.hp.current_hp <= 0.0
+        let knockout_slot = match kind {
+            CounterKind::Knockout(slot) => Some(slot),
+            _ => None,
+        };
+        let defender_hp = defender.battle.actor.hp.current_hp;
+        if attacker.battle.actor.hp.current_hp <= 0.0
+            || if knockout_slot.is_some() {
+                defender_hp != 0.0
+                    || game_logic::status_abnormality::contains(
+                        &defender.battle.actor,
+                        game_logic::model::StatusAbnormalityID::Coma,
+                    )
+            } else {
+                defender_hp <= 0.0
+            }
         {
             return Ok(None);
         }
         let effect = match kind {
-            CounterKind::Ordinary => "SELF_COUNTER",
+            CounterKind::Ordinary | CounterKind::Knockout(_) => "SELF_COUNTER",
             CounterKind::Evasion => "SELF_EVADE_COUNTER",
         };
         let ordinary = kind == CounterKind::Ordinary;
-        if ordinary
+        let ordinary_formula = kind != CounterKind::Evasion;
+        if ordinary_formula
             && defender
                 .battle
                 .skill_reaction_used_effects
@@ -96,7 +112,8 @@ impl RestoredWave {
         } else {
             None
         };
-        if skill_rate.is_none()
+        if knockout_slot.is_none()
+            && skill_rate.is_none()
             && !defender.battle.actor.ability_states.iter().any(|state| {
                 sources
                     .abilities
@@ -110,7 +127,16 @@ impl RestoredWave {
         }
         let mut random = self.controls.random.clone();
         let skill_counter = skill_rate.is_some_and(|rate| roll_skill_reaction(rate, &mut random));
-        let equipped_counter = if skill_counter {
+        let equipped_counter = if let Some(slot) = knockout_slot {
+            sources
+                .abilities
+                .get(&defender.battle.actor.ability_states[slot].ability_id)
+                .filter(|source| source.effect == effect && source.condition == "ON_SELF_KO")
+                .filter(|source| {
+                    normal_evasion::roll_slot(&defender.battle.actor, slot, source, &mut random)
+                })
+                .map(|_| slot)
+        } else if skill_counter {
             None
         } else {
             normal_evasion::roll(
@@ -122,7 +148,7 @@ impl RestoredWave {
             )
         };
         let counter = skill_counter || equipped_counter.is_some();
-        let disabled = if counter && ordinary {
+        let disabled = if counter && ordinary_formula {
             normal_evasion::roll(
                 &attacker.battle.actor,
                 "IGNORE_ENEMY_COUNTER",
@@ -171,7 +197,7 @@ impl RestoredWave {
         }
         attacker.battle.actor = victim;
         normal_evasion::mark(&mut defender.battle.actor, equipped_counter);
-        if ordinary {
+        if ordinary_formula {
             defender
                 .battle
                 .skill_reaction_used_effects
