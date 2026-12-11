@@ -2,7 +2,7 @@ import {appendImportItems, completeImportEnumeration, createImportJob,
   finishImportJob, isPlacedImportResult, MAX_BATCH_ITEMS, readReadyPlacement, readResumableImport,
   startImportAttempt, startReadyPlacement} from "./asset-import-records.js";
 import {assetPolicy} from "../../shared/io.js";
-import {addImportName, checkImportCandidate, isUniqueImportName} from "./asset-import-candidate-names.js";
+import {addImportName, isUniqueImportName} from "./asset-import-candidate-names.js";
 import {readImportPayload, stageImportPayloads} from "./asset-import-payloads.js";
 
 function sourceChanged() {
@@ -136,13 +136,13 @@ export async function resumeImportFiles({id, attemptId, sourceKind, label, move,
 }
 
 async function prepareResumedEntries(items, sources, {staging, reenumerate, signal, plan, preflight}) {
-  const {byPath, names, excludedCount} = indexResumedSources(sources);
+  const {byPath, uniquePaths, excludedCount} = indexResumedSources(sources);
   const entries = [];
   for (const item of items) {
     signal.throwIfAborted();
     const source = byPath.get(item.source_relative_path);
     if (!source || source.name !== item.original_filename || source.size !== item.size_bytes ||
-        (!staging && !isUniqueImportName(names, source.name))) throw sourceChanged();
+        (!staging && !uniquePaths.has(source.path))) throw sourceChanged();
     const match = staging ? null : await preflight(source.name, source.size);
     if (!staging && !match) throw sourceChanged();
     if (!staging && item.content_sha256 !== null) {
@@ -156,7 +156,7 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
     const registered = new Set(entries.map(entry => entry.source.path));
     for (const source of byPath.values()) {
       signal.throwIfAborted();
-      if (registered.has(source.path) || (!staging && !isUniqueImportName(names, source.name))) continue;
+      if (registered.has(source.path) || (!staging && !uniquePaths.has(source.path))) continue;
       const result = staging ? null : await preflight(source.name, source.size);
       if (staging || result) additions.push({source, result});
     }
@@ -165,21 +165,17 @@ async function prepareResumedEntries(items, sources, {staging, reenumerate, sign
 }
 
 function indexResumedSources(sources) {
+  const indexed = assetPolicy("resumedAssetImportSources", sources.map(({name, size, path}) => [name, size, path]));
+  if (!indexed.ok) throw new Error(indexed.error);
+  if (indexed.value === null) throw sourceChanged();
   const byPath = new Map();
-  const names = new Map();
-  let excludedCount = 0;
-  for (const source of sources) {
-    const candidate = checkImportCandidate(source);
-    if (!candidate.ok) throw new Error(candidate.error);
-    if (candidate.value !== null) {
-      excludedCount++;
-      continue;
-    }
-    if (byPath.has(source.path)) throw sourceChanged();
+  const uniquePaths = new Set();
+  for (const [index, unique] of indexed.value.entries) {
+    const source = sources[index];
     byPath.set(source.path, source);
-    addImportName(names, source.name);
+    if (unique) uniquePaths.add(source.path);
   }
-  return {byPath, names, excludedCount};
+  return {byPath, uniquePaths, excludedCount:indexed.value.excludedCount};
 }
 
 export async function placeReadyImports({id, attemptId, selectedIds = null, signal, readyPlan, place, onResult,

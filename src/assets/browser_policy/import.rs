@@ -1,7 +1,7 @@
 use super::dictionary::dictionary_name_key;
 use super::{MAX_SAFE_INTEGER, dictionary, hash, import_extension, valid_asset_basename};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn import_directory_entries(
     entries: &Value,
@@ -47,6 +47,35 @@ pub(in crate::assets) fn import_candidate(
         None
     };
     Ok(json!(reason))
+}
+
+pub(super) fn resume_source_index(sources: &Value) -> Result<Value, &'static str> {
+    let sources = sources.as_array().ok_or("Invalid import sources")?;
+    let mut paths = BTreeSet::new();
+    let mut name_counts = BTreeMap::new();
+    let mut accepted = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        if !import_candidate(&source[0], &source[1])?.is_null() {
+            continue;
+        }
+        let path = source[2].as_str().ok_or("Invalid import source path")?;
+        if !paths.insert(path) {
+            return Ok(Value::Null);
+        }
+        // Candidate validation limits both the stem and extension to ASCII.
+        let name = source[0]
+            .as_str()
+            .ok_or("Invalid import filename")?
+            .to_ascii_lowercase();
+        *name_counts.entry(name.clone()).or_insert(0_usize) += 1;
+        accepted.push((index, name));
+    }
+    let excluded = sources.len() - accepted.len();
+    let entries: Vec<_> = accepted
+        .into_iter()
+        .map(|(index, name)| (index, name_counts[&name] == 1))
+        .collect();
+    Ok(json!({"entries": entries, "excludedCount": excluded}))
 }
 
 pub(super) fn import_relative_order(paths: &Value) -> Result<Value, &'static str> {

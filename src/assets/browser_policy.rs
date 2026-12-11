@@ -181,6 +181,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
         "assetImportDirectoryEntries" => import_directory_entries(&a[0], true),
         "assetImportWalkEntries" => import_directory_entries(&a[0], false),
         "assetImportCandidate" => import_candidate(&a[0], &a[1]),
+        "resumedAssetImportSources" => import::resume_source_index(&a[0]),
         "assetImportRelativeOrder" => import_relative_order(&a[0]),
         "localAssetPreferences" => settings::local_asset_preferences(&a[0]),
         "dictionaryUpdateSettings" => settings::dictionary_update_settings(&a[0]),
