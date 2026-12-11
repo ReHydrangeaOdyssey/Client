@@ -98,12 +98,11 @@ impl SkillMapping {
             .into_iter()
             .flatten()
             .collect();
-        if ids.is_empty()
-            || ids
-                .iter()
-                .any(|id| *id == 0 || *id == u32::MAX || !skills.contains(id))
+        if ids
+            .iter()
+            .any(|id| *id == 0 || *id == u32::MAX || !skills.contains(id))
         {
-            return Err("missing or unresolved owned Skill".into());
+            return Err("invalid or unresolved owned Skill".into());
         }
         Ok(())
     }
@@ -161,8 +160,8 @@ impl CharacterLoadout {
             return Err("duplicate owned SkillID".into());
         }
         let ids = self.skill_ids();
-        if ids.is_empty() || ids.iter().any(|id| *id == u32::MAX || !skills.contains(id)) {
-            return Err("missing or unresolved owned Skill".into());
+        if ids.iter().any(|id| *id == u32::MAX || !skills.contains(id)) {
+            return Err("invalid or unresolved owned Skill".into());
         }
         if self.tactics_ids().iter().any(|id| !tactics.contains(id)) {
             return Err("unresolved owned Tactics".into());
@@ -172,8 +171,8 @@ impl CharacterLoadout {
     }
 
     pub fn quest_mapping(&self) -> Result<SkillMapping, String> {
-        if (self.skill == 0 && self.uf == 0) || self.skill == u32::MAX || self.uf == u32::MAX {
-            return Err("missing or invalid owned Skill".into());
+        if self.has_duplicate_skills() || [self.skill, self.uf].contains(&u32::MAX) {
+            return Err("invalid owned Skill slots".into());
         }
         Ok(SkillMapping::from_slots(self.skill, self.uf))
     }

@@ -201,7 +201,6 @@ pub fn parse(text: &str) -> Result<BTreeMap<u32, CharacterSource>, String> {
             || record.speed > MAX_SPEED
             || record.bp > MAX_BP
             || record.hp == 0
-            || record.loadout.skill_ids().is_empty()
             || record.loadout.skill_ids().contains(&u32::MAX)
         {
             return Err(format!(

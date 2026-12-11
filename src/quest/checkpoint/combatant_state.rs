@@ -315,7 +315,6 @@ impl CombatantState {
         // Skill gauge cap = 100 × the number of occupied Skill slots.
         let limit = 100 * (u16::from(main != 0) + u16::from(uf.is_some()));
         if (main == 0 && self.skill_state.activation_count != 0)
-            || (ally && main == 0 && uf.is_none())
             || uf == Some(0)
             || uf == Some(main)
             || self.skill_gauge > limit

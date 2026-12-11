@@ -157,6 +157,37 @@ fn saved_party_checks_verified_equipment_and_preserves_slot_order() {
     assert_eq!(roster.enemies[0].instance_id, 2);
     assert_eq!(roster.enemies[0].occupied_slots, [4, 5]);
     assert_eq!(roster.enemies[0].battle.actor.hp.current_hp, 0.5);
+    let mut zero_skill_snapshot = snapshot.clone();
+    let zero_skill_state = &mut zero_skill_snapshot["ally_states"][0]["state"];
+    zero_skill_state["skill_state"] = json!({"skill_id":0, "activation_count":0});
+    zero_skill_state["skill_gauge"] = json!(0);
+    let loadout = &mut sources.characters.get_mut(&1009).unwrap().loadout;
+    loadout.skill = 0;
+    let hash_independent_roster =
+        reorsg_client::quest::checkpoint::restore_roster(&zero_skill_snapshot, &sources, 11, 22)
+            .unwrap();
+    let battle = &hash_independent_roster.allies[0].battle;
+    assert_eq!(battle.skill_gauge, 0);
+    assert_eq!(battle.actor.skill_state.skill_id, 0);
+    assert!(battle.actor.uf_skill_state.is_none());
+    for (field, invalid) in [
+        ("/skill_gauge", json!(1)),
+        ("/skill_state/activation_count", json!(1)),
+        (
+            "/uf_skill_state",
+            json!({"skill_id":1, "activation_count":0}),
+        ),
+    ] {
+        let mut invalid_snapshot = zero_skill_snapshot.clone();
+        *invalid_snapshot["ally_states"][0]["state"]
+            .pointer_mut(field)
+            .unwrap() = invalid;
+        assert!(
+            reorsg_client::quest::checkpoint::restore_roster(&invalid_snapshot, &sources, 11, 22)
+                .is_err()
+        );
+    }
+    sources.characters.get_mut(&1009).unwrap().loadout.skill = 1;
     let mut resumable = snapshot.clone();
     let hash = "a".repeat(64);
     let wave_fields = json!({
@@ -2484,6 +2515,65 @@ fn published_skill_slots_require_json_integers_and_keep_uf_only() {
     );
     value["enemy_status"]["9"]["skill2"] = json!(0);
     assert!(definition(&value.to_string(), &BTreeSet::new()).is_ok());
+}
+
+#[test]
+fn character_master_preserves_empty_and_populated_skill_slots() {
+    use reorsg_client::assets::character_source;
+    let csv = |skill: &str, uf: &str| {
+        format!(
+            "ID,Attribute,BP,HP,Attack,Defence,Speed,Skill,UF,Tactics1,Tactics2,Characteristic,KnightSkill,SupportSkill\n1356,0,0,100,1,1,1,{skill},{uf},0,0,0,0,0\n"
+        )
+    };
+    let known = BTreeSet::from([123, 456]);
+    for (skill, uf, ids, limit, mapping) in [
+        (
+            "0",
+            "0",
+            vec![],
+            0,
+            json!({"skill1_id":null,"skill2_id":null}),
+        ),
+        (
+            "123",
+            "0",
+            vec![123],
+            100,
+            json!({"skill1_id":123,"skill2_id":null}),
+        ),
+        (
+            "0",
+            "456",
+            vec![456],
+            100,
+            json!({"skill1_id":null,"skill2_id":456}),
+        ),
+        (
+            "123",
+            "456",
+            vec![123, 456],
+            200,
+            json!({"skill1_id":123,"skill2_id":456}),
+        ),
+    ] {
+        let data = character_source::parse(&csv(skill, uf)).unwrap();
+        let loadout = &data[&1356].loadout;
+        loadout.validate(&known, &BTreeSet::new()).unwrap();
+        assert_eq!(loadout.skill_ids(), ids);
+        let slots = loadout.quest_mapping().unwrap();
+        slots.validate(&known).unwrap();
+        assert_eq!(slots.gauge_limit(), limit);
+        assert_eq!(json!(slots), mapping);
+    }
+    assert!(character_source::parse(&csv("", "0")).is_err());
+    assert!(character_source::parse(&csv("123", "123")).is_err());
+    let unknown = character_source::parse(&csv("0", "789")).unwrap();
+    assert!(
+        unknown[&1356]
+            .loadout
+            .validate(&known, &BTreeSet::new())
+            .is_err()
+    );
 }
 
 #[test]
