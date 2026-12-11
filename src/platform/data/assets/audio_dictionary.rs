@@ -17,6 +17,13 @@ impl AudioDictionaryIndex {
         json!(self.0.paths()).to_string()
     }
 
+    pub fn runtime_paths(&self) -> String {
+        let paths = self.0.paths();
+        let canonical =
+            crate::assets::browser_policy::runtime_path_overrides(paths.iter().map(String::as_str));
+        json!({"paths":paths,"canonicalOverrides":canonical}).to_string()
+    }
+
     pub fn resolve(&self, reference: &JsValue, voice: bool) -> String {
         let kind = AudioReferenceKind::from_voice(voice);
         response(

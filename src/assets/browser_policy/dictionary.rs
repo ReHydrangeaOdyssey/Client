@@ -114,6 +114,40 @@ pub fn dictionary(data: &Value, extension: &str) -> Result<Value, &'static str> 
     Ok(json!(dictionary_paths(data, extension)?))
 }
 
+pub(super) fn runtime_paths(data: &Value, extension: &str) -> Result<Value, &'static str> {
+    if extension == "exportjson" {
+        let mut dictionary = export_json_dictionary(data)?;
+        let keys = runtime_path_overrides(
+            dictionary["paths"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str),
+        );
+        dictionary["canonicalOverrides"] = keys;
+        Ok(dictionary)
+    } else {
+        let paths = dictionary_paths(data, extension)?;
+        Ok(
+            json!({"paths":paths,"canonicalOverrides":runtime_path_overrides(paths.iter().copied())}),
+        )
+    }
+}
+
+pub(crate) fn runtime_path_overrides<'a>(paths: impl IntoIterator<Item = &'a str>) -> Value {
+    let overrides: BTreeMap<_, _> = paths
+        .into_iter()
+        .filter_map(|path| {
+            // Only case-folded basenames require a separate key.
+            match asset_path_key(path) {
+                Cow::Borrowed(_) => None,
+                Cow::Owned(key) => Some((path, key)),
+            }
+        })
+        .collect();
+    json!(overrides)
+}
+
 pub(super) fn distribution_dictionary<'a>(
     data: &'a Value,
     extension: &str,

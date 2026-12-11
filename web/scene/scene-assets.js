@@ -285,7 +285,10 @@ export class SceneAssets {
     let index = canonicalPathIndexes.get(paths);
     if (!index) {
       const destinations = [...paths];
-      const keys = assetPathKeys(destinations);
+      const dictionary = this.dictionaries.get(extension.toLowerCase());
+      const overrides = dictionary?.paths === paths ? dictionary.canonicalOverrides : undefined;
+      const keys = overrides ? destinations.map(path => Object.hasOwn(overrides, path) ? overrides[path] : path)
+        : assetPathKeys(destinations);
       index = new Map();
       for (const [position, path] of destinations.entries()) {
         const key = keys[position];

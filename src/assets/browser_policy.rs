@@ -17,6 +17,8 @@ mod settings;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use dependency::DependencyResolver;
 pub use dependency::resolve;
+#[cfg(target_arch = "wasm32")]
+pub(crate) use dictionary::runtime_path_overrides;
 pub use dictionary::{AudioDictionary, AudioReferenceKind, dictionary, voice_reference};
 use dictionary::{audio_reference, export_json_dictionary};
 use dictionary_digests::dictionary_digests;
@@ -106,7 +108,10 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                     .collect::<Vec<_>>()
             ))
         }
-        "dictionaryText" | "voiceReferenceText" | "effectReferenceText" => {
+        "dictionaryText"
+        | "runtimeDictionaryText"
+        | "voiceReferenceText"
+        | "effectReferenceText" => {
             let text = a[0].as_str().ok_or("Invalid AssetDictionary text")?;
             let data = crate::serialization::json::parse(text)
                 .map_err(|_| "Invalid AssetDictionary JSON")?;
@@ -115,6 +120,7 @@ pub fn dispatch(method: &str, a: &Value) -> Result<Value, &'static str> {
                 .ok_or("Invalid AssetDictionary lookup argument")?;
             match method {
                 "dictionaryText" => dictionary(&data, argument),
+                "runtimeDictionaryText" => dictionary::runtime_paths(&data, argument),
                 "effectReferenceText" => audio_reference(argument, &data, false),
                 _ => voice_reference(argument, &data),
             }
