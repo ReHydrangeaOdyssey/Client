@@ -425,16 +425,20 @@ fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
     let duplicate = r#"{"sample.png":{"path":"one.png","path":"two.png","paths":{}}}"#;
     assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
     assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
-    assert!(dispatch(
-        "dictionaryText",
-        &json!([r#"{" A..B .PNG":{"path":"valid.png","paths":{}}}"#, "png"])
-    )
-    .is_ok());
-    assert!(dispatch(
-        "dictionaryText",
-        &json!([r#"{"A.B.png":{"path":"../invalid.png","paths":{}}}"#, "png"])
-    )
-    .is_err());
+    assert!(
+        dispatch(
+            "dictionaryText",
+            &json!([r#"{" A..B .PNG":{"path":"valid.png","paths":{}}}"#, "png"])
+        )
+        .is_ok()
+    );
+    assert!(
+        dispatch(
+            "dictionaryText",
+            &json!([r#"{"A.B.png":{"path":"../invalid.png","paths":{}}}"#, "png"])
+        )
+        .is_err()
+    );
     let colliding_names = json!({
         "Sample.PNG": {"path":"one.png","paths":{}},
         "sample.png": {"path":"two.png","paths":{}},
