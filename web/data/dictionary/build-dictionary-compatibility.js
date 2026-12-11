@@ -52,23 +52,29 @@ export async function verifyBuildDictionaryCompatibility(build, scope, dictionar
     return incompatible("asset_dictionary_manifest.json", "dictionary_schema_unsupported");
   const resolver = new SceneAssets();
   const candidate = await resolver.forDictionaryGeneration(dictionary);
-  const old = previous && await resolver.forDictionaryGeneration(previous);
-  const cache = await caches.open(build.cacheName);
-  const inventory = await staticInventory(cache, build.manifestHash, scope);
-  if (inventory.buildId !== build.id) return incompatible("static_manifest.json", "client_build_id_mismatch");
-  const paths = [...inventory.files.keys()].filter(path => path.startsWith("assets/"));
-  const managed = new Set(assetPathKeys(paths.map(path => path.slice("assets/".length))));
-  managed.delete(null);
-  for (const [key, path] of candidate.publishedDictionaryPaths()) {
-    if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
+  let old;
+  try {
+    old = previous && await resolver.forDictionaryGeneration(previous);
+    const cache = await caches.open(build.cacheName);
+    const inventory = await staticInventory(cache, build.manifestHash, scope);
+    if (inventory.buildId !== build.id) return incompatible("static_manifest.json", "client_build_id_mismatch");
+    const paths = [...inventory.files.keys()].filter(path => path.startsWith("assets/"));
+    const managed = new Set(assetPathKeys(paths.map(path => path.slice("assets/".length))));
+    managed.delete(null);
+    for (const [key, path] of candidate.publishedDictionaryPaths()) {
+      if (managed.has(key)) return incompatible(`./assets/${path}`, "dictionary_managed_path_conflict");
+    }
+    for (const entry of inventory.files.values()) {
+      if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
+      const name = entry.path.slice("assets/scene/".length, -".json".length);
+      const scene = await readSceneForCompatibility(cache, scope, build, entry, fetchMissingOptionalScenes);
+      if (!scene.ok) return scene;
+      const checked = await checkScene(scene.value, name, candidate, old);
+      if (!checked.ok) return checked;
+    }
+    return ok(null);
+  } finally {
+    old?.invalidateDictionaries();
+    candidate.invalidateDictionaries();
   }
-  for (const entry of inventory.files.values()) {
-    if (entry.kind !== "scene_json" || unavailableScenes?.has(entry.path)) continue;
-    const name = entry.path.slice("assets/scene/".length, -".json".length);
-    const scene = await readSceneForCompatibility(cache, scope, build, entry, fetchMissingOptionalScenes);
-    if (!scene.ok) return scene;
-    const checked = await checkScene(scene.value, name, candidate, old);
-    if (!checked.ok) return checked;
-  }
-  return ok(null);
 }
