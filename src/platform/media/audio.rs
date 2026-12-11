@@ -19,6 +19,11 @@ pub struct AdxStream(crate::audio::adx::AdxDecoder);
 
 #[wasm_bindgen]
 impl AdxStream {
+    pub fn validate_next_pcm(&mut self) -> Result<(), JsValue> {
+        let pcm = self.pull_pcm()?;
+        crate::audio::pcm::validate(&pcm, f64::from(self.sample_rate())).map_err(JsValue::from_str)
+    }
+
     pub fn pull_pcm(&mut self) -> Result<Vec<f32>, JsValue> {
         crate::audio::pcm::collect(self.sample_rate(), || {
             if self.finished() {

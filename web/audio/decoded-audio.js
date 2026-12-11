@@ -74,9 +74,8 @@ export async function prepareDecodedAudio(bytes, hash, filename, codec, {persist
   try {
     const copy = bytes.slice(0);
     const info = await worker.request("open", {bytes: copy, cachedKey: cached, codec}, [copy], signal);
-    const first = await worker.request("pull", {}, [], signal);
+    await worker.request("validate", {}, [], signal);
     signal?.throwIfAborted();
-    validatePcm(first.pcm, info.sampleRate);
     if (writeKey && info.verifiedKey) await saveKey(epoch, id, filename, hash, info.verifiedKey);
     else if (writeKey && cached) await saveKey(epoch, id, filename, hash, null, cached);
     return {

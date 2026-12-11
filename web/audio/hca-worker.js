@@ -36,6 +36,11 @@ self.onmessage = async event => {
         self.postMessage({id, ok: true, value}, [value.pcm.buffer]);
         break;
       }
+      case "validate":
+        if (!stream) throw new Error("HCA stream not open");
+        stream.validate_next_pcm();
+        self.postMessage({id, ok: true, value: null});
+        break;
       case "reset":
         stream.reset();
         self.postMessage({id, ok: true, value: null});
