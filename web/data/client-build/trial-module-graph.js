@@ -2,16 +2,33 @@ import {cacheFile} from "../distribution/distribution-files.js";
 
 const decoder = new TextDecoder("utf-8", {fatal:true});
 const prefix = "reorsg-trial/";
+const concurrentModuleReads = 8;
 // Client modules use static relative imports and re-exports. Runtime fetches are unavailable in the trial frame.
 const staticImports = /(^[ \t]*(?:import[ \t]*(?:(?:[\w$*, \t]*\{[^}]*\}|[\w$*, \t]+)[\s]+from[ \t]*)?|export[ \t]+(?:\{[^}]*\}|\*(?:[ \t]+as[ \t]+[\w$]+)?)[\s]+from[ \t]*))(["'])([^"'\r\n]+)\2/gm;
 
 export async function collectTrialModules(roots, readSource) {
-  const pending = new Set(roots);
+  const queued = new Set(roots);
+  const pending = [...queued];
   const modules = new Map();
-  for (const path of pending) {
-    const {code, imports} = rewriteTrialImports(path, await readSource(path));
-    for (const dependency of imports) pending.add(dependency);
-    modules.set(prefix + path, code);
+  for (let start = 0; start < pending.length;) {
+    const batch = pending.slice(start, start + concurrentModuleReads);
+    const sources = batch.map(async path => {
+      try { return {ok:true, value:await readSource(path)}; }
+      catch (error) { return {ok:false, error}; }
+    });
+    // Rewrite in discovery order so diagnostics and import map order stay stable.
+    for (const [index, path] of batch.entries()) {
+      const source = await sources[index];
+      if (!source.ok) throw source.error;
+      const {code, imports} = rewriteTrialImports(path, source.value);
+      for (const dependency of imports) {
+        if (queued.has(dependency)) continue;
+        queued.add(dependency);
+        pending.push(dependency);
+      }
+      modules.set(prefix + path, code);
+    }
+    start += batch.length;
   }
   return [...modules];
 }
