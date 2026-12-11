@@ -1,0 +1,99 @@
+import {fetchBytes, ok, readOpfsFileIfPresent} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
+import {corruptData} from "./distribution-errors.js";
+import {isCatalogFeatureKind} from "../game-assets/game-assets-files.js";
+import {CHARACTER_FALLBACK} from "../game-assets/asset-source.js";
+import {buildStorageParts} from "../client-build/client-build-storage.js";
+import {cacheStaticFile, storeStaticFile, verifiedBytes, verifyCachedStaticFile} from "./distribution-files.js";
+import {distributionDownloadPlan} from "./distribution-plan.js";
+
+export async function collectDistributionFiles({
+  files, baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision,
+  signal, onProgress, scenePaths, unavailable, fixedBuild = false, activeBuild = null, plannedFiles = [], initial = false,
+}) {
+  const staged = new Map();
+  const task = reuseActive ? "保存済み配布ファイルを検証中" : "配布ファイルを取得・検証中";
+  const {totalBytes:bytesTotal, order} = distributionDownloadPlan(files, initial);
+  let receivedBytes = 0;
+  onProgress(task, 0, files.length);
+  for (const index of order) {
+    const entry = files[index];
+    signal?.throwIfAborted();
+    let currentBytes = 0;
+    const acquired = await acquireDistributionFile(entry, {
+      baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal,
+      activeBuild, contentType:plannedFiles[index]?.content_type,
+      onBytes(count) {
+        currentBytes = count;
+        onProgress(task, staged.size, files.length,
+          {received: receivedBytes + currentBytes, total: bytesTotal});
+      },
+    });
+    signal?.throwIfAborted();
+    receivedBytes += currentBytes;
+    if (!acquired.ok) {
+      const feature = fixedBuild && isCatalogFeatureKind(entry.kind);
+      const fallback = activeBuild && !networkOnly && entry.kind === "fallback_asset" &&
+        entry.path === CHARACTER_FALLBACK.slice(2);
+      if (stageRevision || (!scenePaths.has(entry.path) && !feature && !fallback && entry.required_for !== "optional"))
+        return acquired;
+      if (acquired.kind !== "missing" || entry.required_for !== "optional") {
+        reportError("OPTIONAL_DISTRIBUTION_FILE_FAILED", {
+          component:"static_distribution", operation:"acquire_file",
+          detail:{...acquired.logContext, path:entry.path, diagnostic:acquired.diagnostic},
+          exception:acquired.exception, occurrence:acquired.exception ?? acquired,
+        });
+      }
+      unavailable.set(entry.path, acquired);
+      continue;
+    }
+    staged.set(entry.path, acquired.value);
+    onProgress(task, staged.size, files.length);
+  }
+  return ok(staged);
+}
+
+async function acquireDistributionFile(entry, {
+  baseUrl, cache, stagingCache, priorCache, reuseActive, networkOnly, stageRevision, signal, onBytes,
+  activeBuild, contentType,
+}) {
+  const url = new URL("./" + entry.path, baseUrl);
+  if (reuseActive) {
+    const cached = await verifyCachedStaticFile(cache, url, entry, "static");
+    return activeBuild ? reconcileActiveFile(activeBuild, entry, cache, url, contentType, cached) : cached;
+  }
+  if (!networkOnly || stageRevision) {
+    const verified = await verifyCachedStaticFile(stagingCache, url, entry, "static");
+    if (verified.ok) return verified;
+  }
+  const previous = priorCache && await verifyCachedStaticFile(priorCache, url, entry, "static");
+  const acquired = previous?.ok ? previous : await fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes});
+  signal?.throwIfAborted();
+  if (acquired.ok) await stagingCache.put(url, new Response(acquired.value));
+  return acquired;
+}
+
+async function reconcileActiveFile(build, entry, cache, url, contentType, cached) {
+  const parts = buildStorageParts(build.id, entry.path);
+  const file = await readOpfsFileIfPresent(parts);
+  const stored = file && await verifiedBytes(file, entry, "static");
+  if (cached.ok) return stored?.ok ? cached : storeStaticFile(parts, cached.value, entry, "static");
+  if (!stored?.ok) return cached.kind === "missing" && stored ? stored : cached;
+  await cacheStaticFile(cache, url, stored.value, contentType);
+  return verifyCachedStaticFile(cache, url, entry, "static");
+}
+
+async function fetchVerifiedDistributionFile(entry, {networkOnly, signal, onBytes}) {
+  const bytes = await fetchBytes(entry.path, {networkOnly, limit: entry.size_bytes, signal, onBytes});
+  signal?.throwIfAborted();
+  const logContext = {source:"network", redownload:networkOnly, http_status:bytes.httpStatus,
+    expected_size:entry.size_bytes, expected_sha256:entry.sha256};
+  if (bytes.diagnostic === "size_mismatch") return {...corruptData("static", entry.path, bytes.diagnostic),
+    logContext:{...logContext, stage:"read_file", actual_size:bytes.actualSize}};
+  if (!bytes.ok) return {...bytes, exception:bytes.exception, logContext:{...logContext, stage:"fetch_file"}};
+  const verified = await verifiedBytes(bytes.value, entry, "static");
+  if (!verified.ok)
+    return {...corruptData("static", entry.path, "size_or_hash_mismatch"),
+      logContext:{...logContext, ...verified.logContext}};
+  return bytes;
+}

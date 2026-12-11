@@ -1,0 +1,320 @@
+import {rustCore} from "../shared/rust-core.js";
+import {SceneInput} from "./scene-input.js";
+import {buildSceneNodes} from "./scene-drawing.js";
+import {playSceneVideo} from "./scene-video.js";
+import {fail, ok} from "../shared/io.js";
+import {activateSceneAudio, disposeSceneAudio, invalidateSceneAudio, playSceneAudio, prepareSceneAudio,
+  prepareSceneBgm, switchSceneBgm} from "./scene-audio.js";
+import {disposeSceneVisuals, invalidateSceneModel, loadSceneModel} from "./scene-resources.js";
+export {confirmCriticalSceneFiles} from "./startup/critical-assets.js";
+
+export const TITLE_FADE_IN_DURATION_MS = 500;
+
+export class SceneView {
+  #destroyed = false;
+  #titleFadeAnimation;
+
+  constructor(renderer, assets, {
+    setLoading = () => {},
+    onError = () => {},
+    checkEntry = () => ok(null),
+    isCurrent = () => true,
+    audio = null,
+    onCommit = () => {},
+    titleFade = null,
+    requireVisibleAssets = false,
+  } = {}) {
+    this.renderer = renderer;
+    this.assets = assets;
+    this.setLoadingUI = setLoading;
+    this.onError = onError;
+    this.checkEntry = checkEntry;
+    this.isDistributionCurrent = ticket => !this.#destroyed && isCurrent(ticket);
+    this.isCurrent = this.isDistributionCurrent;
+    this.current = null;
+    this.loading = false;
+    this.sequence = 0;
+    this.audio = audio;
+    this.onCommit = onCommit;
+    this.titleFade = titleFade;
+    this.requireVisibleAssets = requireVisibleAssets;
+    this.videos = new Set();
+    this.dynamic = new Map();
+    this.questField = null;
+    this.input = new SceneInput(this);
+    this.onAssetInvalidated = event => {
+      const {detail} = event;
+      this.audio?.invalidateAsset?.(detail);
+      const state = this.current;
+      if (!state || state.disposed) return;
+      // The decoder publishing this notification may still be resolving a new resource.
+      queueMicrotask(() => {
+        if (this.current !== state || state.disposed) return;
+        try {
+          this.refreshInvalidatedAssets(state, detail.path);
+          const invalidatedAudio = invalidateSceneAudio(state, detail.path);
+          const desiredBgm = state.pendingBgmReference ?? state.bgmReference;
+          if (invalidatedAudio.includes(desiredBgm)) {
+            void this.switchBgm(desiredBgm.slice("bgm.".length)).then(result => {
+              if (!result.ok && this.current === state && result.error !== "permission_pending")
+                this.onError(result.error, "AUDIO_PLAYBACK_FAILED");
+            }).catch(error => {
+              if (this.current === state) this.onError(error.message, "AUDIO_PLAYBACK_FAILED");
+            });
+          }
+        }
+        catch (error) { this.onError(error.message, "SCENE_ASSET_LOAD_FAILED"); }
+      });
+    };
+    this.assets.assetEvents?.addEventListener("asset_invalidated", this.onAssetInvalidated);
+  }
+
+  refreshInvalidatedAssets(state, path) {
+    let changed = false;
+    for (const model of state.models.values()) {
+      if (!model.assetReads?.paths.has(path)) continue;
+      invalidateSceneModel(state, model, this.renderer);
+      changed = true;
+    }
+    for (const video of this.videos) {
+      if (video.assetReads?.paths.has(path)) video.stop();
+    }
+    if (changed) this.refresh();
+  }
+
+  setLoading(value, overlay = true) {
+    this.loading = value;
+    this.cancelPointer();
+    this.setLoadingUI(value && overlay);
+  }
+
+  command(state, method, ...args) { return JSON.parse(state.core.call(method, JSON.stringify(args))); }
+  logic(state, method, ...args) {
+    const result = this.command(state, method, ...args);
+    if (!result.ok) throw new Error(result.error);
+    return result.value;
+  }
+  sync(state, snapshot = this.logic(state, "snapshot")) {
+    for (const [ref, model] of snapshot.models) {
+      if (state.models.has(ref)) Object.assign(state.models.get(ref), model);
+      else state.models.set(ref, {...model,states:new Map()});
+    }
+    state.groups = new Map(snapshot.groups);
+    state.overrides = new Map(Object.entries(snapshot.overrides));
+    state.order = snapshot.order.map(ref => state.models.get(ref));
+  }
+  async validateCritical(scene, assets, {signal} = {}) {
+    const prepared = await this.prepare(scene, null, {assets, criticalOnly: true, signal});
+    if (!prepared.ok) return prepared;
+    await this.dispose(prepared.value);
+    return ok(null);
+  }
+  async prepare(scene,ticket,{assets=this.assets,criticalOnly=false,bgm,signal}={}) {
+    const state={scene,ticket,assets,signal,core:new (rustCore().SceneViewCore)(),models:new Map(),ready:new Set(),images:new Set(),animations:new Set(),audio:new Map(),disposed:false,groups:new Map(),overrides:new Map()};
+    try {
+      const selected = this.selectBgm(scene, bgm);
+      if (!selected.ok) {
+        await this.dispose(state);
+        return selected;
+      }
+      this.sync(state, this.logic(state, "initialize", scene));
+      const plan = this.logic(state, "loadPlan", {critical:scene.critical, prefetch:scene.prefetch},
+        selected.value, criticalOnly, this.requireVisibleAssets);
+      if (plan.groupVisibility) state.groupVisibility = new Map(plan.groupVisibility);
+      for (const reference of plan.models) this.load(state, state.models.get(reference));
+      for (const reference of plan.audio) prepareSceneAudio(state, reference);
+      for (const ref of plan.required) {
+        await (state.models.get(ref)?.pending ?? state.audio.get(ref));
+        signal?.throwIfAborted();
+        if (!state.ready.has(ref)) {
+          const audioError = state.audioErrors?.get(ref);
+          const model = state.models.get(ref);
+          const detail = model?.error ?? audioError?.message ?? "resource unavailable";
+          const kind = ref.slice(0, ref.indexOf("."));
+          const audioPath = state.scene.assets[kind]?.[ref.slice(kind.length + 1)]?.file;
+          const failure = model?.loadFailure;
+          await this.dispose(state);
+          return {...fail(ref + ": " + detail), scene:scene.scene, reference:ref,
+            path:failure?.path ?? audioError?.assetPath ?? audioPath, exception:failure?.exception ?? audioError,
+            code:failure?.supportCode ?? audioError?.supportCode ?? "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+        }
+      }
+      if (!criticalOnly && selected.value !== null) {
+        const prepared = await prepareSceneBgm(state, selected.value, plan.required.includes(selected.value),
+          this.audio, signal);
+        if (!prepared.ok) {
+          await this.dispose(state);
+          return prepared;
+        }
+      }
+      return ok(state);
+    }catch(error){await this.dispose(state);return fail(error.message);}
+  }
+  load(state, model, {retry = false} = {}) {
+    if (retry && model.error) {
+      model.error = null;
+      model.loadFailure = null;
+      model.pending = null;
+    }
+    return model.pending ??= Promise.resolve().then(() => {
+      if (!state.disposed) return loadSceneModel(this, state, model, state.assets);
+    });
+  }
+  buttonData(reference) {
+    const model = this.current?.models.get(reference);
+    if (model?.kind === "button" &&
+        this.renderer.nodes.some(node => node.ref === reference && node.interactive)) {
+      return model.data;
+    }
+  }
+  presentation(state) {
+    const value = this.logic(state, "visibility");
+    state.groupVisibility = new Map(value.groupVisibility);
+    return new Map(value.visible);
+  }
+  refresh(pendingEffects) {
+    const state=this.current;if(!state||state.disposed)return;
+    const visible = this.presentation(state);
+    const pointer = this.pointer;
+    const pressedReference = pointer?.ref;
+    const {nodes, running} = buildSceneNodes(this, state, visible, pressedReference, pendingEffects);
+    for(const [ref,item] of this.dynamic){nodes.splice(Math.min(item.layer,nodes.length),0,{...item.node,ref});}
+    if (this.questField) nodes.splice(this.questField.layer, 0, ...this.questField.nodes);
+    this.renderer.setNodes(nodes);
+    if(running&&!this.animationFrame)this.animationFrame=requestAnimationFrame(()=>{this.animationFrame=null;try{this.refresh();}catch(error){this.onError(error.message,"SCENE_ANIMATION_FAILED");}});
+    if (pointer && pressedReference !== "start_game" &&
+        !nodes.some(node => node.ref === pressedReference && node.interactive)) this.cancelPointer();
+  }
+  commit(state, _previous, drawCurrent) {
+    if(state.disposed||this.renderer.lost)return fail("Scene is no longer drawable");
+    const old=this.current,oldDynamic=this.dynamic,oldField=this.questField;
+    const pendingEffects = [];
+    this.cancelPointer();this.current=state;this.dynamic=new Map();this.questField=state.questField ?? null;
+    try {
+      this.refresh(pendingEffects);
+      if (drawCurrent && !drawCurrent()) throw new Error("Scene準備要求が失効しました");
+    } catch (error) {
+      this.current = old;
+      this.dynamic = oldDynamic;
+      this.questField = oldField;
+      try {
+        if (old) this.refresh();
+        else this.renderer.setNodes([]);
+      } catch (restoreError) {
+        return fail(`${error.message}\n画面の復元にも失敗しました: ${restoreError.message}`);
+      }
+      return fail(error.message);
+    }
+    if (state.scene.scene === "loading") state.firstDrawAt = performance.now();
+    for(const video of [...this.videos])video.stop();this.videos.clear();this.dynamic.clear();
+    if (old) old.bgmRequest = null;
+    this.#titleFadeAnimation?.cancel();
+    // Black overlay alpha = 1 - clamp(elapsed / duration, 0, 1).
+    this.#titleFadeAnimation = state.scene.scene === "title"
+      ? this.titleFade?.animate?.([{opacity:1}, {opacity:0}], {duration:TITLE_FADE_IN_DURATION_MS, easing:"linear"})
+      : undefined;
+    activateSceneAudio(this, state, pendingEffects);
+    this.onCommit(state.scene.scene);
+    if(old)this.dispose(old);
+    for (const model of state.models.values()) {
+      if (model.error) this.onError(model.ref + ": " + model.error, "SCENE_ASSET_LOAD_FAILED",
+        {...model.loadFailure, reference:model.ref, scene:state.scene.scene});
+    }
+    return ok(null);
+  }
+  async dispose(state) {
+    if(state.disposed)return;
+    state.disposed=true;state.core.free();
+    state.preparedBgm?.dispose();
+    disposeSceneVisuals(state, this.renderer);
+    disposeSceneAudio(state);
+  }
+  applyEvents(events) {
+    const state=this.current;if(!state)return fail("No active Scene");
+    const result=this.command(state,"events",events);if(!result.ok)return result;
+    this.sync(state);this.refresh();return ok(null);
+  }
+  setQuestField(state, layer, nodes) {
+    if (!state || state !== this.current || state.disposed) return fail("Questの描画先が更新されました。");
+    if (!Number.isSafeInteger(layer) || layer < 0 || !Array.isArray(nodes)) return fail("Questの描画レイヤーが不正です。");
+    const previous = this.questField;
+    this.questField = {layer, nodes};
+    try {
+      this.refresh();
+      return ok(null);
+    } catch (error) {
+      this.questField = previous;
+      this.refresh();
+      return fail(error.message);
+    }
+  }
+  async toggle(ref, activationCurrent = () => true) {
+    const state = this.current;
+    const current = () => this.current === state && !state.disposed && !this.loading && activationCurrent();
+    if (!state?.models.has(ref) || !current() || this.toggleBusy) return fail("Toggle unavailable");
+    this.toggleBusy=true;
+    try{
+      const plan = this.command(state,"togglePlan",ref);
+      if (!plan.ok) return plan;
+      for (const reference of plan.value) {
+        const child=state.models.get(reference);
+        await this.load(state, child, {retry:true});
+        if (!current()) return fail("Stale toggle activation");
+        if (child.error) return {...fail(reference + ": " + child.error), code:"SCENE_ASSET_LOAD_FAILED",
+          ...child.loadFailure, reference, scene:state.scene.scene};
+      }
+      if (!current()) return fail("Stale toggle activation");
+      const currentPlan = this.command(state,"togglePlan",ref);
+      if (!currentPlan.ok) return currentPlan;
+      if (currentPlan.value.some(reference => !state.ready.has(reference))) return fail("Stale toggle activation");
+      const changed=this.command(state,"toggle",ref);if(!changed.ok)return changed;
+      this.sync(state);this.cancelPointer();this.refresh();return changed;
+    }finally{this.toggleBusy=false;}
+  }
+  scroll(group,x,y) {
+    if(!this.current)return fail("Invalid scroll request");
+    const result=this.command(this.current,"scroll",group,x,y);if(!result.ok)return result;
+    this.sync(this.current);this.cancelPointer();this.refresh();return result;
+  }
+  setButtonEnabled(reference, enabled) {
+    if(!this.current)return fail("Invalid button enable request");
+    const result=this.command(this.current,"enable",reference,enabled);if(!result.ok)return result;
+    this.sync(this.current);
+    if(!enabled&&this.pointer?.ref===reference)this.cancelPointer();
+    this.refresh();return result;
+  }
+  get pointer() { return this.input.pointer; }
+  cancelPointer() { this.input.cancel(); }
+
+  selectBgm(scene, name) {
+    return JSON.parse(rustCore().select_scene_bgm(JSON.stringify(scene.assets.bgm), name));
+  }
+
+  switchBgm(name, signal) {
+    return switchSceneBgm(this, name, signal);
+  }
+
+  playAudio(state, reference, kind) {
+    return playSceneAudio(this, state, reference, kind);
+  }
+
+  playVideo(file, placement, layer, options = {}) {
+    return playSceneVideo(this, file, placement, layer, options);
+  }
+  destroy() {
+    if (this.#destroyed) return;
+    this.#destroyed = true;
+    this.#titleFadeAnimation?.cancel();
+    this.assets.assetEvents?.removeEventListener("asset_invalidated", this.onAssetInvalidated);
+    if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = null;
+    for (const video of [...this.videos]) video.stop();
+    this.videos.clear();
+    this.dynamic.clear();
+    this.questField = null;
+    this.input.destroy();
+    if (this.current) this.dispose(this.current);
+    this.current = null;
+    this.renderer.destroy();
+  }
+}

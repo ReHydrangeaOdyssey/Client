@@ -1,0 +1,510 @@
+"""Local asset routing checks using synthetic paths, never the GameAssets submodule."""
+import importlib.util
+import hashlib
+import io
+import json
+import pathlib
+import re
+import sys
+import tempfile
+import unittest
+from argparse import Namespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+spec = importlib.util.spec_from_file_location(
+    "serve_https", pathlib.Path(__file__).resolve().parents[1] / "tools" / "serve_https.py")
+server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(server)
+data_spec = importlib.util.spec_from_file_location(
+    "managed_assets", pathlib.Path(__file__).resolve().parents[1] / "tools" / "managed_assets.py")
+managed = importlib.util.module_from_spec(data_spec)
+data_spec.loader.exec_module(managed)
+import build
+import publish_dictionary
+
+
+class AssetRouting(unittest.TestCase):
+    def test_direct_build_requires_an_explicit_publication_root(self):
+        with patch.object(sys, "argv", ["build.py"]), self.assertRaises(SystemExit) as rejected:
+            build.main()
+        self.assertEqual(rejected.exception.code, 2)
+
+    def test_direct_build_rejects_output_inside_the_asset_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            client = root / "client"
+            assets = root / "input"
+            output = assets / "publication"
+            args = ["build.py", "--publication-root", str(output), "--managed-assets-root", str(assets)]
+            errors = io.StringIO()
+            with patch.object(build, "ROOT", client), patch.object(sys, "argv", args), \
+                    patch.object(sys, "stderr", errors), self.assertRaises(SystemExit) as rejected:
+                build.main()
+            self.assertEqual(rejected.exception.code, 2)
+            self.assertIn("公開先は素材入力と dist から分離してください。", errors.getvalue())
+            self.assertFalse(output.exists())
+
+    def test_dictionary_size_matches_client_parser_limit(self):
+        path = "png/assets_dict.json"
+        managed.validate_dictionary_size(path, 8_000_000)
+        with self.assertRaisesRegex(ValueError, "8,000,000"):
+            publish_dictionary.validate_dictionary_file(b" " * 8_000_001, path)
+
+    def test_fixed_build_requires_its_independent_dictionary_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            with self.assertRaisesRegex(ValueError, "独立辞書の目録"):
+                build.published_dictionary_root(root)
+            marker = "asset_dictionary_manifest.json"
+            content = '{"dictionary_version":7}'
+            fixed = root / "dictionaries" / "7"
+            fixed.mkdir(parents=True)
+            (root / marker).write_text(content, encoding="utf-8")
+            (fixed / marker).write_text("{}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "manifests differ"):
+                build.published_dictionary_root(root)
+            (fixed / marker).write_text(content, encoding="utf-8")
+            self.assertEqual(build.published_dictionary_root(root), fixed)
+
+    def test_web_copy_omits_retired_import_modules_and_keeps_read_only_inspection(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            web, output = root / "web", root / "output"
+            (web / "data").mkdir(parents=True)
+            for name in ("asset-import-worker", "asset-direct-placement", "asset-operation-recovery"):
+                (web / "data" / (name + ".js")).write_text("// fixture", encoding="utf-8")
+            storage = web / "data/storage"
+            storage.mkdir()
+            for name in ("asset-operation-guard", "legacy-import-journal"):
+                (storage / (name + ".js")).write_text("// fixture", encoding="utf-8")
+            retired = web / "data/legacy-import"
+            retired.mkdir()
+            (retired / "asset-import-worker.js").write_text("// fixture", encoding="utf-8")
+            published = build.copy_web_files(web, output)
+            self.assertEqual(published, ["data/storage/asset-operation-guard.js", "data/storage/legacy-import-journal.js"])
+            self.assertFalse((output / "data/asset-import-worker.js").exists())
+            self.assertFalse((output / "data/legacy-import").exists())
+
+    def test_repository_packaging_rejects_local_character_name_files_before_reading(self):
+        path = "Memorial/Json/Collection/CUT.json"
+        tree = f"100644 blob {'b' * 40}\t{path}\0".encode()
+        with patch.object(managed.subprocess, "check_output",
+                          side_effect=[b"a" * 40, b"", tree]) as git:
+            with self.assertRaisesRegex(ValueError, "must be imported locally"):
+                managed.prepare_repository(pathlib.Path("client"), pathlib.Path("assets"),
+                                           None, None, build.unique_object)
+        self.assertEqual(git.call_count, 3)
+
+    def test_explicit_character_fallback_enters_the_inventory_without_replacing_original(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = pathlib.Path(temporary) / "fixture.png"
+            raw = b"\x89PNG\r\n\x1a\nfixture"
+            source.write_bytes(raw)
+            files, manifest = [], {"files": []}
+            managed.add_character_fallback(source, files, manifest)
+            managed.add_character_fallback(source, files, manifest)
+            self.assertEqual(files, [(managed.CHARACTER_FALLBACK[2:], raw)])
+            self.assertEqual(manifest["files"], [{"path": managed.CHARACTER_FALLBACK, "kind": "fallback_asset",
+                                                 "size_bytes": len(raw), "sha256": hashlib.sha256(raw).hexdigest()}])
+            source.write_bytes(raw + b"collision")
+            with self.assertRaises(ValueError):
+                managed.add_character_fallback(source, files, manifest)
+
+    def test_server_rejects_the_legacy_flat_distribution(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            index = root / "index.html"
+            index.write_text('<meta name="client-build-id" content="">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, r"static_manifest\.json"):
+                server.required_distribution_manifest(root)
+            build.write_json("static_manifest.json", {"schema_version":2,"client_build_id":7,"files":[]}, root)
+            with self.assertRaisesRegex(ValueError, "固定Build用 Schema 3"):
+                server.required_distribution_manifest(root)
+
+    def test_server_accepts_bootstrap_with_fixed_build_and_dictionary(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+
+            def write(path, content):
+                target = root / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                return target
+
+            for path, artifact in server.BOOTSTRAP_FILES.items():
+                write(path, "")
+                write(f"builds/7/{artifact}", artifact)
+            write("config.cfg", "")
+            local_files = {"sw.js":"worker", "build-state.js":"build state",
+                           server.QUEST_RECOVERY_MODULE:"export {};",
+                           "index.html":'<meta name="client-build-id" content="7">'}
+            fixed_files = [{"path": f"./{artifact}", "size_bytes": len(artifact.encode()),
+                            "sha256": hashlib.sha256(artifact.encode()).hexdigest()}
+                           for artifact in server.BOOTSTRAP_FILES.values()]
+            for path, content in local_files.items():
+                write(f"builds/7/{path}", content)
+                if path in ("sw.js", "build-state.js"):
+                    write(path, content)
+                fixed_files.append({"path":f"./{path}", "size_bytes":len(content.encode()),
+                                    "sha256":hashlib.sha256(content.encode()).hexdigest()})
+            wasm_path = "builds/7/pkg/reorsg_client_bg.wasm"
+            write(wasm_path, "wasm")
+            fixed_files.append({"path":"./pkg/reorsg_client_bg.wasm", "size_bytes":4,
+                                "sha256":hashlib.sha256(b"wasm").hexdigest()})
+            build_manifest = json.dumps({"schema_version": 3, "client_build_id": 7,
+                                         "supported_dictionary_schema_versions": [1], "files": fixed_files})
+            write("static_manifest.json", build_manifest)
+            write("builds/7/static_manifest.json", build_manifest)
+            fixed_entry = root / "builds/7/index.html"
+            dictionary_entries = [{"path":f"{extension}/assets_dict.json", "size_bytes":2,
+                                   "sha256":hashlib.sha256(b"{}").hexdigest()}
+                                  for extension in server.DICTIONARY_EXTENSIONS]
+            dictionary = json.dumps({"schema_version": 1, "dictionary_version": 9,
+                                     "dictionary_schema_version": 1, "files":dictionary_entries})
+            write("asset_dictionary_manifest.json", dictionary)
+            pinned = write("dictionaries/9/asset_dictionary_manifest.json", dictionary)
+            for extension in server.DICTIONARY_EXTENSIONS:
+                write(f"dictionaries/9/{extension}/assets_dict.json", "{}")
+
+            self.assertEqual(server.required_distribution_manifest(root), "static_manifest.json")
+            omitted = [entry for entry in fixed_files if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]
+            without_recovery = json.dumps({**json.loads(build_manifest), "files":omitted})
+            write("static_manifest.json", without_recovery)
+            write("builds/7/static_manifest.json", without_recovery)
+            with self.assertRaisesRegex(ValueError, r"bootstrap-quest-recovery\.js.*目録にありません"):
+                server.required_distribution_manifest(root)
+            write("static_manifest.json", build_manifest)
+            write("builds/7/static_manifest.json", build_manifest)
+            for path in ("sw.js", "build-state.js"):
+                write(path, "x" * len(local_files[path]))
+                with self.assertRaisesRegex(ValueError, rf"{re.escape(path)} の SHA-256"):
+                    server.required_distribution_manifest(root)
+                write(path, local_files[path])
+            write(wasm_path, "oops")
+            with self.assertRaisesRegex(ValueError, r"reorsg_client_bg\.wasm の SHA-256"):
+                server.required_distribution_manifest(root)
+            write(wasm_path, "wasm")
+            dictionary_path = "dictionaries/9/png/assets_dict.json"
+            write(dictionary_path, "[]")
+            with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json の SHA-256"):
+                server.required_distribution_manifest(root)
+            write(dictionary_path, "{}")
+            for path in ("shared/error-log.js", "builds/7/shared/error-log-storage.js"):
+                (root / path).unlink()
+                with self.assertRaisesRegex(ValueError, path):
+                    server.required_distribution_manifest(root)
+                write(path, path.removeprefix("builds/7/") if path.startswith("builds/7/") else "")
+            fixed_module = "builds/7/shared/error-log.js"
+            write(fixed_module, "X" + fixed_module.removeprefix("builds/7/")[1:])
+            with self.assertRaisesRegex(ValueError, fixed_module):
+                server.required_distribution_manifest(root)
+            write(fixed_module, fixed_module.removeprefix("builds/7/"))
+            pinned.write_text(dictionary + " ", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "asset_dictionary_manifest"):
+                server.required_distribution_manifest(root)
+            pinned.write_text(dictionary, encoding="utf-8")
+            fixed_entry.write_text('<meta name="client-build-id" content="8">', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Client Build ID"):
+                server.required_distribution_manifest(root)
+
+    def test_https_build_uses_the_pinned_dictionary_and_fixed_publication_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            temporary = pathlib.Path(temporary).resolve()
+            client = temporary / "client"
+            client.mkdir()
+            root = temporary / "publication"
+            args = Namespace(client_version=None, dictionary_version=9, managed_assets_root=None,
+                             character_fallback=None, scenes=None, api_config=None,
+                             game_assets_config=None, game_assets_manifest=None, dictionary_digests=None)
+            with patch.object(server, "CLIENT_ROOT", client):
+                server.verify_build_destination(args, root)
+                with self.assertRaisesRegex(ValueError, "dist"):
+                    server.verify_build_destination(args, client / "dist")
+                commit = "a" * 40
+                with patch.object(server.subprocess, "check_output", side_effect=[
+                    commit + "\n", "scene/title.json\nscene/scene_downloading.json\n",
+                ]) as git:
+                    with patch.object(server.subprocess, "run") as run:
+                        server.prepare_build(args, root)
+                root.mkdir()
+                (root / "unrelated.txt").write_text("user data", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "空のフォルダー"):
+                    server.verify_build_destination(args, root)
+            self.assertEqual(git.call_count, 2)
+            self.assertEqual(git.call_args_list[0].args[0], ["git", "-C", str(client), "rev-parse", "HEAD:assets"])
+            self.assertEqual(git.call_args_list[1].args[0],
+                ["git", "-C", str(client / "assets"), "ls-tree", "-r", "--name-only", commit, "--",
+                 "scene/title.json", "scene/scene_downloading.json"])
+            dictionary, build_call = (call.args[0] for call in run.call_args_list)
+            self.assertEqual(dictionary[2:], [
+                "--output", str(root), "--game-assets", str(client / "assets"),
+                "--commit", "a" * 40, "--dictionary-version", "9",
+            ])
+            self.assertEqual(build_call[2:], ["--publication-root", str(root)])
+            self.assertTrue(all(call.kwargs["check"] for call in run.call_args_list))
+            with patch.object(server.subprocess, "check_output", side_effect=[commit + "\n", "scene/title.json\n"]):
+                with patch.object(server.subprocess, "run") as run:
+                    with self.assertRaisesRegex(ValueError, r"scene/scene_downloading\.json"):
+                        server.prepare_build(args, root)
+                    run.assert_not_called()
+
+    def test_automatic_dictionary_version_preserves_the_previous_generation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            previous = root / "dictionaries/1" / server.DICTIONARY_MANIFEST
+            latest = root / server.DICTIONARY_MANIFEST
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(root, root / "fixture", "a" * 40, None)
+                original = previous.read_bytes()
+                publish_dictionary.publish_dictionary(root, root / "fixture", "a" * 40, None)
+                self.assertEqual(latest.read_bytes(), original)
+                publish_dictionary.publish_dictionary(root, root / "fixture", "b" * 40, None)
+                self.assertEqual(json.loads(latest.read_bytes())["dictionary_version"], 2)
+                self.assertEqual(previous.read_bytes(), original)
+
+    def test_repository_packaging_keeps_unrecognized_committed_files(self):
+        commit = "a" * 40
+        paths = ["dict/" + path for path in managed.DICTIONARY_PATHS] + ["extra/raw"]
+        objects = {f"{index:040x}": path for index, path in enumerate(paths, 1)}
+        tree = b"".join(f"100644 blob {oid}\t{path}\0".encode() for oid, path in objects.items())
+        plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{"path":"effects/tc_ef_pvp_base_low_enemy_parts00 2.plist","paths":{}}}'
+
+        def git(command):
+            operation, *args = command[3:]
+            if operation == "rev-parse":
+                self.assertEqual(args, ["HEAD:assets"])
+                return commit.encode()
+            if operation == "ls-tree":
+                self.assertEqual(args[-1], commit)
+                return tree
+            if args[0] == "-e":
+                return b""
+            return {"extra/raw": b"\x00\xff", "dict/plist/assets_dict.json": plist}.get(objects[args[-1]], b"{}")
+
+        with patch.object(managed.subprocess, "check_output", side_effect=git):
+            source, files, manifest, digests = managed.prepare_repository(
+                pathlib.Path("client"), pathlib.Path("assets"), None, None, build.unique_object)
+        self.assertEqual(source, {"schema_version": 2, "commit_sha": commit, "release_tag": None})
+        self.assertEqual(dict(files)["assets/extra/raw"], b"\x00\xff")
+        self.assertEqual(dict(files)["assets/dict/plist/assets_dict.json"], plist)
+        self.assertIn({"path": "./assets/extra/raw", "kind": "repository_data", "size_bytes": 2,
+                       "sha256": hashlib.sha256(b"\x00\xff").hexdigest()}, manifest["files"])
+        self.assertEqual(len(digests["files"]), 6)
+
+    def test_dictionary_metadata_and_names_match_the_six_distributed_formats(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            listing = pathlib.Path(temporary) / "digests.json"
+            paths = sorted(managed.DICTIONARY_PATHS)
+            digest = hashlib.sha256(b"{}").hexdigest()
+            records = [{"path": path, "sha256": digest} for path in paths]
+            listing.write_text(json.dumps({"files": records}), encoding="utf-8")
+            self.assertEqual(managed.dictionary_digests(listing, build.unique_object),
+                             dict.fromkeys(paths, digest))
+            listing.write_text(json.dumps({"files": records[:-1]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "all six"):
+                managed.dictionary_digests(listing, build.unique_object)
+        with self.assertRaisesRegex(ValueError, "Duplicate dictionary asset name"):
+            managed.validate_dictionary_names(b'{"Sample.PNG":{},"sample.png":{}}',
+                                              "png/assets_dict.json", build.unique_object)
+        raw_plist = b'{"tc_ef_pvp_base_low_enemy_parts00 2.plist":{}," A  B .PLIST":{}}'
+        self.assertIn(" A  B .PLIST", managed.validate_dictionary_names(
+            raw_plist, "plist/assets_dict.json", build.unique_object))
+        self.assertIn("Chart.min.js", managed.validate_dictionary_names(
+            b'{"Chart.min.js":{}}', "js/assets_dict.json", build.unique_object))
+        for name in ("a\tb.plist", "a\nb.plist", "a\u3000b.plist"):
+            with self.assertRaisesRegex(ValueError, "ASSET_DICTIONARY_FILENAME_INVALID"):
+                managed.validate_dictionary_names(json.dumps({name: {}}).encode(),
+                                                  "plist/assets_dict.json", build.unique_object)
+
+    def test_build_identity_is_embedded_in_html_and_worker_before_hashing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            (root / "index.html").write_text('<meta name="client-build-id" content="">', encoding="utf-8")
+            (root / "sw.js").write_bytes(b"const CLIENT_BUILD_ID = 0;")
+            files = build.static_file_entries(root, ["index.html", "sw.js"])
+            identifier = build.embed_build_identity("abc", files, root)
+            self.assertEqual(identifier, build.client_build_id("abc"))
+            self.assertIn(str(identifier), (root / "index.html").read_text(encoding="utf-8"))
+            self.assertIn(str(identifier).encode("ascii"), (root / "sw.js").read_bytes())
+            self.assertEqual(files, build.static_file_entries(root, ["index.html", "sw.js"]))
+
+    def test_distribution_requires_the_initial_progress_scene_definition(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            source = pathlib.Path(temporary)
+            (source / "title.json").write_text(
+                '{"version":2,"scene":"title","assets":{"bgm":{}}}', encoding="utf-8")
+            with self.assertRaises(build.SceneInputError) as missing:
+                build.scenes(source, write=False)
+            self.assertEqual(missing.exception.code, "BUILD_INITIAL_PROGRESS_SCENE_MISSING")
+            (source / "scene_downloading.json").write_text(
+                '{"version":2,"scene":"scene_downloading","assets":{"bgm":{}}}', encoding="utf-8")
+            self.assertEqual([entry["scene_name"] for entry in build.scenes(source, write=False)],
+                             ["scene_downloading", "title"])
+
+    def test_static_manifest_uses_version_prefix_and_root_relative_paths(self):
+        self.assertEqual(build.client_build_id("abc"), 0xba7816bf8f01)
+        with self.assertRaises(ValueError):
+            build.client_build_id("")
+        paths = ["assets/scene/home.json", "assets/scene/scene_downloading.json",
+                 "assets/scene/scene_index.json", "assets/scene/title.json"]
+        files = [{"path": path, "size_bytes": 0, "sha256": "a" * 64} for path in paths]
+        managed_scenes = [{**entry, "path":"./" + entry["path"], "kind":"scene_json"}
+                          for entry in files if entry["path"] != build.SCENE_INDEX]
+        manifest = build.build_manifest("version-a", 7, "c" * 40, files, {"files":managed_scenes})
+        self.assertEqual(manifest["schema_version"], 3)
+        self.assertEqual(manifest["client_build_id"], 7)
+        self.assertEqual([entry["path"] for entry in manifest["files"]], ["./" + path for path in paths])
+        self.assertEqual([entry["kind"] for entry in manifest["files"]],
+                         ["scene_json", "scene_json", "scene_index", "scene_json"])
+        with tempfile.TemporaryDirectory() as temporary:
+            history = pathlib.Path(temporary)
+            build.reserve_build_identity(history, "version-a", manifest)
+            build.reserve_build_identity(history, "version-a", manifest)
+            with self.assertRaisesRegex(ValueError, "another version or content"):
+                build.reserve_build_identity(history, "version-b", manifest)
+            with self.assertRaisesRegex(ValueError, "another version or content"):
+                build.reserve_build_identity(history, "version-a",
+                    {**manifest, "game_assets_commit_sha":"d" * 40})
+
+    def test_publication_version_depends_on_all_build_files_and_excludes_dictionaries(self):
+        commit = "a" * 40
+        wasm = {"path": "pkg/reorsg_client_bg.wasm", "sha256": "b" * 64, "size_bytes": 10}
+        digest_list = {"path": "asset_dictionary_sha256.json", "sha256": "c" * 64, "size_bytes": 20}
+        managed_file = {"path": "./assets/data/master.csv", "kind": "repository_data",
+                        "sha256": "d" * 64, "size_bytes": 30}
+        dictionary = {"path": "./assets/dict/png/assets_dict.json", "kind": "asset_dictionary",
+                      "sha256": "e" * 64, "size_bytes": 40}
+        identify = lambda: build.publication_version(commit, [wasm, digest_list],
+                                                      {"files": [managed_file, dictionary]})
+        original = identify()
+        digest_list["sha256"] = "f" * 64
+        dictionary["sha256"] = "f" * 64
+        self.assertEqual(identify(), original)
+        managed_file["sha256"] = "f" * 64
+        self.assertNotEqual(identify(), original)
+        managed_file["sha256"] = "d" * 64
+        wasm["sha256"] = "f" * 64
+        self.assertNotEqual(identify(), original)
+
+    def test_publication_rejects_byte_changes_and_output_collisions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output = pathlib.Path(temporary)
+            title = "assets/scene/title.json"
+            raw = b'{"synthetic":true}'
+            manifest = {"files": [{"path": "./" + title, "size_bytes": len(raw),
+                                   "sha256": hashlib.sha256(raw).hexdigest()}]}
+            managed.write([(title, raw)], output)
+            managed.verify_publication(manifest, output)
+            with self.assertRaisesRegex(ValueError, "Conflicting Client and GameAssets"):
+                managed.write([(title, raw + b" ")], output)
+            self.assertEqual((output / title).read_bytes(), raw)
+            (output / title).write_bytes(raw.replace(b"true", b"null"))
+            with self.assertRaises(ValueError):
+                managed.verify_publication(manifest, output)
+
+    def test_dictionary_publication_respects_the_previous_deployment_outside_the_output(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            repo = root / "fixture"
+            commit = "a" * 40
+            other_commit = "b" * 40
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(root / "deployed", repo, commit, 9)
+                previous = root / "deployed" / publish_dictionary.MANIFEST
+                with self.assertRaisesRegex(ValueError, "cannot decrease"):
+                    publish_dictionary.publish_dictionary(root / "older", repo, commit, 8, previous)
+                with self.assertRaisesRegex(ValueError, "different manifest"):
+                    publish_dictionary.publish_dictionary(root / "conflict", repo, other_commit, 9, previous)
+                self.assertFalse((root / "older" / publish_dictionary.MANIFEST).exists())
+                self.assertFalse((root / "conflict" / publish_dictionary.MANIFEST).exists())
+                publish_dictionary.publish_dictionary(root / "repeat", repo, commit, 9, previous)
+                publish_dictionary.publish_dictionary(root / "updated", repo, other_commit, 10, previous)
+            self.assertEqual((root / "repeat" / publish_dictionary.MANIFEST).read_bytes(), previous.read_bytes())
+            updated = json.loads((root / "updated" / publish_dictionary.MANIFEST).read_bytes())
+            self.assertEqual(updated["dictionary_version"], 10)
+
+    def test_reusing_a_fixed_dictionary_preserves_the_raw_generation_without_a_git_checkout(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            initial = root / "previous"
+            files = [(extension + "/assets_dict.json", b"{}") for extension in publish_dictionary.EXTENSIONS]
+            with patch.object(publish_dictionary, "dictionary_input", return_value=files):
+                publish_dictionary.publish_dictionary(initial, root / "fixture", "a" * 40, 9)
+            source = initial / "dictionaries/9"
+            published = initial / publish_dictionary.MANIFEST
+            raw = published.read_bytes() + b"\n"
+            published.write_bytes(raw)
+            (source / publish_dictionary.MANIFEST).write_bytes(raw)
+            with patch.object(publish_dictionary.subprocess, "check_output",
+                              side_effect=AssertionError("A reused generation must not read Git")):
+                publish_dictionary.reuse_dictionary(root / "next", source, 9, published)
+                (source / "png/assets_dict.json").write_bytes(b"[]")
+                with self.assertRaisesRegex(ValueError, r"png/assets_dict\.json"):
+                    publish_dictionary.reuse_dictionary(root / "corrupt", source, 9, published)
+            installed = root / "next"
+            self.assertEqual((installed / publish_dictionary.MANIFEST).read_bytes(), raw)
+            self.assertEqual((installed / "dictionaries/9" / publish_dictionary.MANIFEST).read_bytes(), raw)
+            self.assertEqual((installed / "dictionaries/9/png/assets_dict.json").read_bytes(), b"{}")
+            self.assertFalse((root / "corrupt" / publish_dictionary.MANIFEST).exists())
+
+    def test_fixed_build_identity_is_reserved_only_after_candidate_validation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = pathlib.Path(temporary)
+            source, root = base / "input", base / "public"
+            inputs = ["bootstrap/index.html", "bootstrap/bootstrap.js", "bootstrap/bootstrap.css", "manifest.webmanifest",
+                      "shared/error-log.js", "shared/error-log-event.js", "shared/error-log-export.js",
+                      "shared/error-log-storage.js", "sw.js", "build-state.js",
+                      server.QUEST_RECOVERY_MODULE, "config.cfg"]
+            for path in inputs:
+                destination = source / path
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                destination.write_text(path, encoding="utf-8")
+            files = build.static_file_entries(source, inputs[:-1])
+            document = build.build_manifest("test-version", 7, "a" * 40, files, {"files": []})
+            reservations = []
+            incomplete = {**document, "files":[entry for entry in document["files"]
+                                                 if entry["path"] != "./build-state.js"]}
+            with self.assertRaisesRegex(ValueError, r"required publication artifact: build-state\.js"):
+                build.publish_build(root, source, incomplete, lambda _: None, reserve_identity=reservations.append)
+            incomplete = {**document, "files":[entry for entry in document["files"]
+                                                 if entry["path"] != "./" + server.QUEST_RECOVERY_MODULE]}
+            with self.assertRaisesRegex(ValueError, r"required publication artifact: data/bootstrap-quest-recovery\.js"):
+                build.publish_build(root, source, incomplete, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "builds/7").exists())
+
+            def reject(_):
+                raise ValueError("missing dependency")
+
+            with self.assertRaisesRegex(ValueError, "missing dependency"):
+                build.publish_build(root, source, document, lambda _: None, reject, reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "static_manifest.json").exists())
+            worker = source / "sw.js"
+            original = worker.read_bytes()
+            with worker.open("wb") as oversized:
+                oversized.truncate(25_000_001)
+            with self.assertRaisesRegex(ValueError, r"sw\.js: 25,000,001 bytes"):
+                build.publish_build(root, source, document, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [])
+            self.assertFalse((root / "static_manifest.json").exists())
+            worker.write_bytes(original)
+            build.publish_build(root, source, document, lambda _: None, reserve_identity=reservations.append)
+            self.assertEqual(reservations, [document])
+            self.assertEqual((root / "static_manifest.json").read_bytes(),
+                             (root / "builds/7/static_manifest.json").read_bytes())
+            self.assertEqual((root / "shared/error-log.js").read_bytes(),
+                             (root / "builds/7/shared/error-log.js").read_bytes())
+            (source / "bootstrap/bootstrap.js").write_text("new bootstrap", encoding="utf-8")
+            files = build.static_file_entries(source, inputs[:-1])
+            next_build = build.build_manifest("next-version", 8, "a" * 40, files, {"files": []})
+            build.publish_build(root, source, next_build, lambda _: None)
+            self.assertEqual((root / "bootstrap.js").read_bytes(), b"new bootstrap")
+            self.assertEqual((root / "builds/7/bootstrap/bootstrap.js").read_bytes(),
+                             b"bootstrap/bootstrap.js")
+
+if __name__ == "__main__":
+    unittest.main()

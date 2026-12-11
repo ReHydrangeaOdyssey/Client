@@ -1,0 +1,32 @@
+use crate::platform::response;
+use serde_json::json;
+use std::collections::BTreeSet;
+use wasm_bindgen::prelude::*;
+#[wasm_bindgen]
+pub fn validate_quest(text: &str, item_ids: &str) -> String {
+    response((|| {
+        let items: BTreeSet<u32> = crate::serialization::json::parse(item_ids)?;
+        let definition = crate::quest::definition(text, &items)?;
+        Ok(json!({"wave_count": definition.waves.len()}))
+    })())
+}
+
+#[wasm_bindgen]
+pub fn validate_quest_party(
+    text: &str,
+    characters: &str,
+    abilities: &str,
+    formations: &str,
+) -> String {
+    response((|| {
+        let sources = crate::assets::game_assets::Sources {
+            characters: crate::assets::character_source::parse(characters)?,
+            abilities: crate::assets::ability_source::parse(abilities)?,
+            formations: crate::assets::formation_source::parse(formations)?,
+            ..Default::default()
+        };
+        let party = crate::quest::party::QuestPartyData::parse_saved(text)?;
+        party.validate(&sources)?;
+        serde_json::to_value(party).map_err(|e| e.to_string())
+    })())
+}

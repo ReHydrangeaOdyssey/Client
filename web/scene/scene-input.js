@@ -1,0 +1,191 @@
+import {rustCore} from "../shared/rust-core.js";
+import {renderGeometry} from "../graphics/scene-geometry.js";
+
+export class SceneInput {
+  #core = new (rustCore().SceneInputCore)();
+  policy(method,...args) {
+    const result=JSON.parse(this.#core.call(method,JSON.stringify(args)));
+    if(!result.ok)throw new Error(result.error);
+    return result.value;
+  }
+  get pointer(){return this.#core?this.policy("pointer"):null;}
+
+  constructor(view) {
+    this.view = view;
+    this.canvas = view.renderer.canvas;
+    this.pressedState = null;
+    this.listeners = new Map();
+    this.listen("pointerdown", event => this.press(event));
+    this.listen("pointermove", event => this.move(event));
+    this.listen("pointerup", event => this.release(event));
+    this.listen("pointerleave", event => {
+      if (this.policy("matches", event.pointerId) && !this.canvas.hasPointerCapture?.(event.pointerId)) this.cancel();
+    });
+    this.listen("wheel", event => this.wheel(event));
+    this.listen("webglcontextlost", () => this.cancel());
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      this.listen(type, event => {
+        if (this.policy("matches",event.pointerId)) this.cancel();
+      });
+    }
+  }
+
+  listen(type, handler) {
+    this.canvas.addEventListener(type, handler);
+    this.listeners.set(type, handler);
+  }
+
+  press(event) {
+    const view = this.view;
+    if (view.current?.scene?.scene === "loading") return;
+    if (!this.policy("available",Boolean(view.loading || view.toggleBusy || view.renderer.lost),event.button)) return;
+    try {
+      if (view.renderer.preparePointerDown?.() === false) return;
+    } catch (error) {
+      view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+      return;
+    }
+    try {
+      view.audio?.unlock().catch(error => view.onError(error.message, "AUDIO_PLAYBACK_FAILED"));
+    } catch (error) {
+      view.onError(error.message, "AUDIO_PLAYBACK_FAILED");
+    }
+    const hits = this.buttonHits(event);
+    const background = hits.length === 0 && this.onTitleBackground(event);
+    if (!this.policy("press",event.pointerId,hits.filter(node => node.interactive).map(node=>node.ref),background)) return;
+    this.pressedState = view.current;
+    this.pressedLayout = view.renderer.pointerLayoutRevision;
+    try {
+      this.canvas.setPointerCapture?.(event.pointerId);
+    } catch (error) {
+      this.releaseCapture(this.policy("cancel"), false);
+      if (error.name !== "NotFoundError") view.onError(error.message, "SCENE_ACTION_FAILED");
+      return;
+    }
+    try {
+      view.refresh();
+    } catch (error) {
+      this.releaseCapture(this.policy("cancel"), false);
+      view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+    }
+  }
+
+  buttonHits(event) {
+    const renderer = this.view.renderer;
+    return renderer.nodes.filter(node => (node.button || node.interactive) &&
+      renderer.hit(node, event.clientX, event.clientY));
+  }
+
+  onTitleBackground(event) {
+    if (this.view.current?.scene?.scene !== "title") return false;
+    const document = this.canvas.ownerDocument;
+    if (document && document.elementFromPoint(event.clientX, event.clientY) !== this.canvas) return false;
+    return this.view.renderer.hitViewport?.(event.clientX, event.clientY) === true;
+  }
+
+  isInside(event, reference) {
+    if (reference === "start_game")
+      return this.onTitleBackground(event) && this.buttonHits(event).length === 0;
+    const renderer = this.view.renderer;
+    const node = renderer.nodes.find(node => node.ref === reference);
+    return node?.interactive && renderer.hit(node, event.clientX, event.clientY);
+  }
+
+  move(event) {
+    const reference = this.policy("referenceFor", event.pointerId);
+    if (reference === null) return;
+    if (this.pressedState !== this.view.current || !this.stayedInside(event, reference)) this.cancel();
+  }
+
+  stayedInside(event, reference) {
+    const renderer = this.view.renderer;
+    if (this.pressedLayout !== renderer.pointerLayoutRevision ||
+        renderer.pointerLayoutCurrent?.() === false) return false;
+    if (!this.isInside(event, reference)) return false;
+    return (event.getCoalescedEvents?.() ?? []).every(sample => this.isInside(sample, reference));
+  }
+
+  release(event) {
+    const reference = this.policy("referenceFor", event.pointerId);
+    if (reference === null) return;
+    const view = this.view;
+    const current = this.pressedState === view.current;
+    const released=this.policy("release",event.pointerId,Boolean(view.loading || view.toggleBusy || view.renderer.lost),
+      current,current && this.stayedInside(event, reference));
+    if(!released)return;
+    const {pointer,valid}=released;
+    const origin = this.pressedState;
+    if (!this.releaseCapture(pointer) || !valid || !origin || view.current !== origin) return;
+    const model = origin.models.get(pointer.ref);
+    const activationId = ++view.sequence;
+    const report = (error, code = "SCENE_ACTION_FAILED", detail) => {
+      if (this.#core && view.current === origin) view.onError(error, code, detail);
+    };
+    if (model?.data.se) {
+      try { view.playAudio(origin, "se." + model.data.se, "se"); }
+      catch (error) { report(error.message, "AUDIO_PLAYBACK_FAILED"); }
+    }
+    try {
+      const action = view.activate?.(pointer.ref, activationId);
+      Promise.resolve(action).then(result => {
+        if (result && !result.ok) report(result.error, result.code, result);
+      }, error => report(error.message));
+    } catch (error) {
+      report(error.message);
+    }
+  }
+
+  wheel(event) {
+    const view = this.view;
+    if (view.loading || !view.current || view.current.scene?.scene === "loading" ||
+        !view.renderer.view || event.deltaMode !== 0 ||
+        view.renderer.pointerLayoutCurrent() === false) return;
+    const viewport = view.renderer.view;
+    const origin = view.renderer.pointerOrigin();
+    if (!origin) return;
+    const target = renderGeometry("wheel", viewport, origin,
+      event.clientX,event.clientY,event.deltaX,event.deltaY,
+      [...view.current.groups],Object.fromEntries(view.current.groupVisibility));
+    if (!target) return;
+    view.scroll(target.name, target.x, target.y);
+    event.preventDefault();
+  }
+
+  cancel() {
+    const pointer = this.#core?this.policy("cancel"):null;
+    this.releaseCapture(pointer);
+  }
+
+  releaseCapture(pointer, redraw = true) {
+    this.pressedState = null;
+    this.pressedLayout = undefined;
+    if (pointer && this.canvas.hasPointerCapture?.(pointer.id)) {
+      try {
+        this.canvas.releasePointerCapture(pointer.id);
+      } catch (error) {
+        // The browser can retire the pointer before explicit capture release.
+        if (error.name !== "NotFoundError") {
+          this.view.onError(error.message, "SCENE_ACTION_FAILED");
+          return false;
+        }
+      }
+    }
+    if (redraw && pointer && this.view.current) {
+      try { this.view.refresh(); }
+      catch (error) {
+        this.view.onError(error.message, "GRAPHICS_DRAW_FAILED");
+        return false;
+      }
+    }
+    return true;
+  }
+
+  destroy() {
+    this.cancel();
+    for (const [type, handler] of this.listeners) {
+      this.canvas.removeEventListener(type, handler);
+    }
+    this.listeners.clear();
+    this.#core?.free();this.#core=null;
+  }
+}

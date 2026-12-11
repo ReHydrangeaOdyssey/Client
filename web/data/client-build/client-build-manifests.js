@@ -1,0 +1,87 @@
+import {assetPolicy, boundary, digest, fetchBytes, ok, readBoundedBody} from "../../shared/io.js";
+import {corruptData, missingData} from "../distribution/distribution-errors.js";
+import {buildCandidatePrefix, staticManifestPath} from "../distribution/distribution-cache-names.js";
+
+export async function checkPublishedClientBuild(activeBuild, signal, pendingResponse) {
+  const path = staticManifestPath;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const received = await fetchBytes(path, {updateManifest:true, limit:limit.value, signal, pendingResponse});
+  if (received.diagnostic === "size_mismatch")
+    return {...corruptData("manifest", path, "json_size_limit_exceeded"), logContext:{
+      stage:"fetch_published_manifest", expected_size:limit.value, actual_size:received.actualSize,
+      http_status:received.httpStatus,
+    }};
+  if (!received.ok) return {...received, diagnostic:received.diagnostic ?? "manifest_request_failed"};
+  const manifestHash = await digest(received.value);
+  const measured = {actual_sha256:manifestHash, actual_size:received.value.byteLength, http_status:received.httpStatus};
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  if (!decoded.ok) return {...corruptData("manifest", path, "invalid_json"), exception:decoded.exception,
+    logContext:{...measured, stage:"decode_published_manifest"}};
+  const identity = assetPolicy("staticManifestV3", decoded.value);
+  if (!identity.ok) return {...corruptData("manifest", path, identity.error),
+    logContext:{...measured, stage:"validate_manifest_schema"}};
+  const id = identity.value.client_build_id;
+  if (activeBuild?.id === id && activeBuild.manifestHash !== manifestHash)
+    return {...corruptData("manifest", path, "client_build_manifest_conflict"), logContext:{
+      ...measured, stage:"compare_active_and_published_manifest", actual_build_id:id,
+      expected_build_id:activeBuild.id, expected_sha256:activeBuild.manifestHash,
+    }};
+  const fixedPath = `builds/${id}/${path}`;
+  const fixed = await fetchBytes(fixedPath, {updateManifest:true, limit:limit.value, signal});
+  if (!fixed.ok) return fixed;
+  const lookup = new Uint8Array(fixed.value);
+  const latest = new Uint8Array(received.value);
+  if (lookup.length !== latest.length || lookup.some((byte, index) => byte !== latest[index])) {
+    const actual = await digest(fixed.value);
+    signal?.throwIfAborted();
+    return {...corruptData("manifest", fixedPath, "fixed_build_manifest_conflict"), actual_build_id:id,
+      logContext:{stage:"compare_published_and_fixed_manifest", expected_sha256:manifestHash,
+        actual_sha256:actual, expected_size:latest.length, actual_size:lookup.length}};
+  }
+  return ok({id, manifestHash, changed:activeBuild?.id !== id,
+    bytes:received.value, files:identity.value.files, generation:identity.value});
+}
+
+export async function readFixedClientBuild(activeBuild, signal, initialScope) {
+  const {id, manifestHash} = activeBuild;
+  if (!Number.isSafeInteger(id) || id < 1 || !/^[a-f0-9]{64}$/.test(manifestHash))
+    return corruptData("manifest", staticManifestPath, "invalid_active_reference");
+  const path = `builds/${id}/${staticManifestPath}`;
+  const limit = assetPolicy("jsonByteLimit");
+  if (!limit.ok) return limit;
+  const received = initialScope
+    ? await readInitialCandidateManifest(manifestHash, initialScope, limit.value, signal)
+    : await fetchBytes(path, {updateManifest:true, limit:limit.value, signal});
+  signal?.throwIfAborted();
+  const context = {source:initialScope ? "cache" : "network", expected_sha256:manifestHash, expected_build_id:id};
+  if (received.diagnostic === "size_mismatch")
+    return {...corruptData("manifest", path, "json_size_limit_exceeded"),
+      logContext:{...context, stage:"read_fixed_manifest", actual_size:received.actualSize}};
+  if (!received.ok) return {...received, exception:received.exception, path:received.path ?? path,
+    kind:received.httpStatus === 410 ? "missing" : received.kind,
+    logContext:{...context, stage:"read_fixed_manifest"}};
+  const actual = await digest(received.value);
+  signal?.throwIfAborted();
+  const corrupt = (diagnostic, detail = {}) => ({...corruptData("manifest", path, diagnostic),
+    logContext:{...context, stage:"verify_fixed_manifest", actual_sha256:actual,
+      actual_size:received.value.byteLength, ...detail}});
+  if (actual !== manifestHash) return corrupt("raw_manifest_hash_mismatch");
+  const decoded = await boundary(() => new TextDecoder("utf-8", {fatal:true}).decode(received.value));
+  if (!decoded.ok) return {...corrupt("invalid_utf8"), exception:decoded.exception};
+  const parsed = assetPolicy("staticManifestV3", decoded.value);
+  if (!parsed.ok) return corrupt(parsed.error);
+  if (parsed.value.client_build_id !== id)
+    return corrupt("client_build_id_mismatch", {actual_build_id:parsed.value.client_build_id});
+  return ok({id, manifestHash, bytes:received.value, files:parsed.value.files, generation:parsed.value});
+}
+
+async function readInitialCandidateManifest(hash, scope, limit, signal) {
+  const cache = await caches.open(buildCandidatePrefix + hash);
+  const response = await cache.match(new URL(staticManifestPath, scope));
+  if (!response) return missingData("manifest", staticManifestPath, "initial_candidate_manifest_missing");
+  signal?.throwIfAborted();
+  const read = await boundary(() => readBoundedBody(response, limit, undefined, signal));
+  signal?.throwIfAborted();
+  return read.ok ? read.value : read;
+}

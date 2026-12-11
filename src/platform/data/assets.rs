@@ -1,0 +1,158 @@
+use wasm_bindgen::prelude::*;
+
+mod audio_dictionary;
+mod catalog_validation;
+mod display_models;
+mod import_index;
+mod offline_economy;
+mod quest_wave;
+mod static_sources;
+
+#[wasm_bindgen]
+pub fn image_source(method: &str, input: &str) -> String {
+    crate::serialization::value::response(
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid image source arguments")
+            .and_then(|a| crate::assets::image_source::dispatch(method, &a)),
+    )
+}
+
+#[wasm_bindgen]
+pub fn image_mime(extension: &str, bytes: &[u8]) -> Result<String, JsValue> {
+    crate::assets::image_source::mime(extension, bytes)
+        .map(str::to_owned)
+        .map_err(JsValue::from_str)
+}
+
+#[wasm_bindgen]
+pub fn local_asset_path(path: &str) -> bool {
+    crate::assets::browser_policy::local_path(path)
+}
+#[wasm_bindgen]
+pub fn safe_scene_asset(path: &str) -> bool {
+    crate::assets::browser_policy::safe_asset(path)
+}
+#[wasm_bindgen]
+pub fn asset_policy(method: &str, input: &str) -> String {
+    let result = serde_json::from_str(input)
+        .map_err(|_| "Invalid asset policy input")
+        .and_then(|a| crate::assets::browser_policy::dispatch(method, &a));
+    crate::serialization::value::response(result)
+}
+
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct GameAssetsCore(crate::assets::catalog::Catalog);
+
+#[wasm_bindgen]
+impl GameAssetsCore {
+    pub fn revision_feature_status(&self, allow_unavailable_quests: Option<bool>) -> String {
+        self.0
+            .revision_feature_status(allow_unavailable_quests.unwrap_or(false))
+            .to_string()
+    }
+    pub fn fixed_feature_diagnostic(&self, path: &str) -> String {
+        crate::platform::response(
+            self.0
+                .fixed_feature_diagnostic(path)
+                .map(|value| serde_json::json!(value)),
+        )
+    }
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn status(&self) -> String {
+        self.0.status().to_string()
+    }
+    pub fn set_status(&mut self, value: &str) -> Result<(), JsValue> {
+        self.0.set_status(
+            serde_json::from_str(value)
+                .map_err(|_| JsValue::from_str("Invalid GameAssets status"))?,
+        );
+        Ok(())
+    }
+    pub fn ids(&self, quest: bool) -> String {
+        self.0.ids(quest).to_string()
+    }
+    pub fn quest_ready(&self, id: &str) -> String {
+        self.0
+            .quest_ready(&serde_json::from_str(id).unwrap_or(serde_json::Value::Null))
+            .to_string()
+    }
+    pub fn quest_entries(&self) -> String {
+        self.0.quest_entries().to_string()
+    }
+    pub fn quest_attack_effect(
+        &self,
+        quest_id: u32,
+        actor_id: u32,
+        ally: bool,
+        display: &str,
+        available: &str,
+    ) -> String {
+        let result = (|| {
+            let display = crate::serialization::json::parse(display)?;
+            let available: Option<serde_json::Value> =
+                crate::serialization::json::parse(available)?;
+            self.0
+                .quest_attack_effect(quest_id, actor_id, ally, display, available.as_ref())
+        })();
+        crate::platform::response(result)
+    }
+    pub fn quest_skill_timing(&self, skill_id: u32) -> String {
+        crate::platform::response(self.0.quest_skill_timing(skill_id))
+    }
+    pub fn quest_skill_voice(&self, skill_id: u32) -> String {
+        crate::platform::response(
+            self.0
+                .quest_skill_voice(skill_id)
+                .map(|voice| serde_json::json!(voice)),
+        )
+    }
+    pub fn quest_reward_capacity(&self, id: &str, party_text: &str) -> String {
+        let result = serde_json::from_str::<u32>(id)
+            .map_err(|_| "不正なQuestIDです。".to_owned())
+            .and_then(|id| self.0.quest_reward_capacity(id, party_text));
+        crate::platform::response(result)
+    }
+    pub fn party_character_abilities(&self, collections: Vec<String>) -> String {
+        crate::platform::response(self.0.party_choices(&Self::name_collections(collections)))
+    }
+    pub fn character_choices(&self, collections: Vec<String>) -> String {
+        serde_json::Value::Array(
+            self.0
+                .character_choices(&Self::name_collections(collections)),
+        )
+        .to_string()
+    }
+    fn name_collections(collections: Vec<String>) -> serde_json::Value {
+        use crate::assets::character_source::{COLLECTION_FILES, parse_name_collection};
+        let collections = COLLECTION_FILES
+            .into_iter()
+            .zip(collections)
+            .filter_map(|(name, text)| {
+                parse_name_collection(name, &text)
+                    .ok()
+                    .map(|value| (name.trim_end_matches(".json").into(), value))
+            })
+            .collect::<serde_json::Map<String, serde_json::Value>>();
+        collections.into()
+    }
+    pub fn party(&self, text: &str) -> String {
+        match self.0.party(text) {
+            Ok(value) => serde_json::json!({"ok":true,"value":value}),
+            Err(error) => {
+                let code = match error.as_str() {
+                    crate::quest::party::UNSUPPORTED_SCHEMA => "QUEST_PARTY_SCHEMA_UNSUPPORTED",
+                    crate::assets::catalog::Catalog::PARTY_MASTERS_UNAVAILABLE => {
+                        "QUEST_PARTY_MASTER_UNAVAILABLE"
+                    }
+                    _ => "QUEST_PARTY_INVALID",
+                };
+                serde_json::json!({"ok":false,"error":error,"code":code})
+            }
+        }
+        .to_string()
+    }
+}

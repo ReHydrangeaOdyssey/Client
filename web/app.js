@@ -1,0 +1,477 @@
+import {ServerRuntime} from "./api/server-runtime.js";
+import {installSettingsPanel} from "./settings/settings-panel.js";
+import {installSceneRetry} from "./scene/scene-retry.js";
+import {prepareSceneRuntime} from "./scene/startup/scene-startup.js";
+import {prepareStartupBuild} from "./data/startup/startup-build.js";
+import {boundary, fail, ok} from "./shared/io.js";
+import {bootstrapRecoveryUrl} from "./shared/distribution-url.js";
+import {prepareDistribution} from "./data/distribution/distribution.js";
+import {startStartupManifestRequest} from "./data/client-build/client-build-discovery.js";
+import {titlePreparation} from "./data/startup/title-preparation.js";
+import {installClientBuildUpdate} from "./data/client-build/client-build-update.js";
+import {recordActiveClientVersion} from "./data/client-build/client-build-startup.js";
+import {reportError, setErrorLogClientIdentity} from "./shared/error-log.js";
+import {GameAssets} from "./data/game-assets/game-assets.js";
+import {showMasterDiagnostics} from "./data/game-assets/game-data-diagnostics.js";
+import {prepareStartupGameData} from "./data/game-assets/startup-game-data.js";
+import {installGameplayEntry} from "./scene/gameplay-entry.js";
+import {createStartupProgress, showStartupDistributionStatus, showStartupRecovery} from "./data/startup/startup-recovery-ui.js";
+import {checkGameDataRevision as checkPublishedGameDataRevision} from "./data/game-assets/game-data-revision.js";
+import {createGameDataStatus} from "./data/game-assets/game-data-status.js";
+import {createGameDataPreparation} from "./data/game-assets/game-data-preparation.js";
+import {prepareStartupDictionaries, requireStartupDictionarySnapshot} from "./data/dictionary/startup-dictionaries.js";
+import {installDictionaryMaintenance} from "./data/dictionary/dictionary-maintenance-ui.js";
+import {installDictionarySettingsUI} from "./data/dictionary/dictionary-settings-ui.js";
+import {prepareStartupLocalAssets} from "./data/startup/startup-local-assets.js";
+import {offlineTransaction} from "./data/storage/offline-store.js";
+import {installOfflineEconomyUI} from "./economy/offline-economy-ui.js";
+import {QuestPartyStorage} from "./quest/party/quest-party-storage.js";
+import {installQuestPartySceneView} from "./quest/party/quest-party-scene-view.js";
+import {createQuestRecovery} from "./quest/results/quest-recovery.js";
+import {mountQuestRecoveryUI} from "./quest/results/quest-recovery-ui.js";
+import {mountQuestResultViews} from "./quest/results/quest-results.js";
+import {QuestSelectionView} from "./quest/admission/quest-selection-view.js";
+import {QuestStartSettings} from "./quest/admission/quest-start-settings.js";
+import {installOfflineQuestEntry} from "./quest/admission/offline-quest-entry.js";
+import {prepareQuestAdmissionScene} from "./quest/admission/quest-admission-scene.js";
+import {decodeScene} from "./scene/scene-schema.js";
+import {installOfflineHomeView} from "./quest/navigation/offline-home-view.js";
+import {installQuestBattleScene} from "./quest/battle/quest-battle-scene.js";
+import {installLocalControllers} from "./quest/local-controllers.js";
+import {createOfflineSceneVisit, installHomeRewardGate, installOfflineSceneActions} from "./quest/navigation/offline-scene-actions.js";
+
+const message = document.querySelector("#message");
+const startupProgress = document.querySelector("#startup-progress");
+const startupLoadingImage = document.querySelector("#startup-loading-image");
+const startupProgressCount = document.querySelector("#startup-progress-count");
+const startupProgressBytes = document.querySelector("#startup-progress-bytes");
+const startupProgressUI = createStartupProgress({
+  message, progress: startupProgress, count: startupProgressCount, byteCount: startupProgressBytes,
+});
+const {update: startupTask} = startupProgressUI;
+const startupErrorContext = document.querySelector("#startup-error-context");
+const startupDownloadCancel = document.querySelector("#startup-download-cancel");
+const retry = document.querySelector("#retry");
+const recovery = document.querySelector("#recovery");
+const recoveryDescription = document.querySelector("#recovery-description");
+const openSettings = document.querySelector("#open-settings");
+const assetSettings = document.querySelector("#asset-settings");
+let questStartSettings;
+const assetSettingsStatus = document.querySelector("#asset-settings-status");
+const redownload = document.querySelector("#redownload");
+let starting = false;
+let activeView = null;
+let activeAudio = null;
+let activeRuntime = null;
+let initializedSceneRuntime = null;
+let pendingDispose = null;
+let recoveryAssets = null;
+const initialAcquisition = location.hash === "#initial-preparation";
+if (initialAcquisition) {
+  const initialPreparationUrl = new URL(location.href);
+  initialPreparationUrl.hash = "";
+  history.replaceState(history.state, "", initialPreparationUrl);
+}
+let startupDownload = null;
+let drainingStartup = null;
+
+export function currentRuntime() { return activeRuntime; }
+
+const questPartyMessages = {
+  QUEST_PARTY_NOT_CONFIGURED: "クエストの編成を保存してから開始してください。",
+  QUEST_PARTY_CONFLICT: "編成が更新されました。編成を確認してから、もう一度開始してください。",
+  QUEST_PARTY_SCHEMA_UNSUPPORTED: "保存したクエストの編成は、このバージョンでは使えない形式です。",
+  QUEST_PARTY_MASTER_UNAVAILABLE: "保存した編成を確認するためのゲームデータがそろっていません。",
+  QUEST_PARTY_INVALID: "保存したクエストの編成の内容を確認できませんでした。",
+};
+
+async function initialize(networkOnly = false, titleRetry = false) {
+  if (starting || drainingStartup) return;
+  starting = true;
+  setErrorLogClientIdentity(null);
+  document.querySelector("#active-client-version").textContent = "Client バージョン未確定";
+  retry.textContent = "タイトルを再試行";
+  retry.disabled = false;
+  redownload.hidden = false;
+  redownload.textContent = "配布データを再ダウンロード";
+  document.querySelector("#startup-distribution-status").hidden = true;
+  showMasterDiagnostics(document.querySelector("#startup-master-diagnostics"), null);
+  const controller = new AbortController();
+  startupDownload = controller;
+  startupDownloadCancel.hidden = true;
+  startupDownloadCancel.disabled = false;
+  startupErrorContext.hidden = true;
+  startupProgressUI.reset();
+  recoveryAssets = null;
+  document.querySelector("#startup").hidden = false;
+  if (startupLoadingImage) startupLoadingImage.hidden = false;
+  recovery.hidden = true;
+  const normal = !initialAcquisition && !networkOnly && !titleRetry;
+  const request = normal && window.isSecureContext && navigator.serviceWorker
+    ? startStartupManifestRequest() : null;
+  let titlePreparing = false;
+  const title = titlePreparation(controller, () => {
+    titlePreparing = true;
+    startupTask(controller.signal, "タイトル準備中", 0, null);
+  });
+  if (request) {
+    startupTask(controller.signal, "ダウンロードチェック中", 0, null);
+    void request.ready.then(({at}) => title.start(at));
+  } else if (normal || titleRetry || initialAcquisition && !networkOnly) title.start();
+  const reportProgress = (task, completed, total, bytes) => {
+    if (!normal && !titlePreparing) startupTask(controller.signal, task, completed, total, bytes);
+  };
+  const work = boundary(() => start(networkOnly, controller.signal, request, title, reportProgress))
+    .then(result => title.check() ?? (result.ok ? result.value : result));
+  const outcome = await Promise.race([work, title.timeout]);
+  title.stop();
+  startupDownload = null;
+  startupDownloadCancel.hidden = true;
+  if (startupLoadingImage) startupLoadingImage.hidden = true;
+  startupProgressUI.finish();
+  showStartupDistributionStatus(outcome);
+  if (!outcome.ok) {
+    retry.disabled = false;
+    redownload.hidden = false;
+    if (document.body?.inert) document.body.inert = false;
+    stopActiveRuntime();
+    showStartupRecovery(outcome, {
+      signal: controller.signal, startupPhase: startupProgressUI.phase,
+      retry, redownload, recoveryDescription, message, startupErrorContext,
+    });
+    recovery.hidden = false;
+    if (outcome.startupCode === "TITLE_PREPARE_TIMEOUT") {
+      drainingStartup = work;
+      retry.disabled = true;
+      const redownloadWasDisabled = redownload.disabled;
+      redownload.disabled = true;
+      const description = recoveryDescription.textContent;
+      recoveryDescription.textContent = description + " 前の起動処理が停止するまでお待ちください。";
+      void work.then(() => {
+        if (drainingStartup !== work) return;
+        drainingStartup = null;
+        retry.disabled = false;
+        redownload.disabled = redownloadWasDisabled;
+        recoveryDescription.textContent = description;
+      });
+    }
+  }
+  starting = false;
+  if (outcome.ok) dictionaryMaintenance.applyPending();
+}
+
+function stopActiveRuntime() {
+  activeRuntime?.server?.destroy();
+  const dispose = pendingDispose ?? activeRuntime?.disposeLocalControllers;
+  dispose?.();
+  pendingDispose = null;
+  activeRuntime = null;
+  initializedSceneRuntime?.release();
+  initializedSceneRuntime = null;
+  activeView?.destroy();
+  activeView = null;
+  activeAudio?.destroy();
+  activeAudio = null;
+}
+
+const setActiveClientBuild = installClientBuildUpdate(
+  () => !starting && !drainingStartup && !dictionaryMaintenance.applying && !settingsBusy() && (!activeRuntime ||
+    (!activeRuntime.loading && ["title", "home"].includes(activeRuntime.active?.scene) &&
+      activeRuntime.server?.session.state.kind === "guest")),
+  stopActiveRuntime,
+  release => dictionaryMaintenance.offerRelease(release));
+
+async function start(networkOnly, signal, request, title, reportProgress) {
+  // Returning from settings must stop the old Scene before storage or network reads yield.
+  stopActiveRuntime();
+  const preparedBuild = await prepareStartupBuild(() => {
+    signal.throwIfAborted();
+    if (navigator.locks && navigator.storage?.getDirectory)
+      questStartSettings ??= new QuestStartSettings(document.querySelector("#quest-start-settings"));
+  }, signal);
+  signal.throwIfAborted();
+  if (!preparedBuild.ok) return preparedBuild;
+  const {wasm, pageId, versioned, interrupted, validateDistributionSources} = preparedBuild.value;
+  setActiveClientBuild(versioned, request);
+  const localRecovery = await prepareStartupLocalAssets();
+  signal.throwIfAborted();
+  if (!localRecovery.ok) return localRecovery;
+  recoveryAssets = localRecovery.value;
+  const distribution = await prepareDistribution({networkOnly,
+    signal,
+    activeBuild:versioned,
+    clientBuildId: document.querySelector('meta[name="client-build-id"]')?.content || null,
+    validateCandidate: validateDistributionSources,
+    onProgress: reportProgress,
+  });
+  signal.throwIfAborted();
+  if (!distribution.ok) return distribution;
+  const {clientVersion} = distribution.value;
+  recordActiveClientVersion(versioned.id, clientVersion, interrupted);
+  document.querySelector("#active-client-version").textContent = `Client バージョン ${clientVersion}`;
+  const activeBuild = {
+    id: pageId,
+    manifestHash: distribution.value.version,
+    cacheName:versioned?.cacheName,
+    active_revision:versioned?.active_revision,
+  };
+  const {runtimeConfig: config, sceneIndex, gameAssetsSource: source} = distribution.value;
+  const savedDeletion = await boundary(() => offlineTransaction((_state, control) => ({answer:{control}})));
+  signal.throwIfAborted();
+  if (!savedDeletion.ok || !savedDeletion.value.control.pending) {
+    const prepared = await prepareStartupDictionaries({
+      sceneAssets: recoveryAssets, source, metadata: distribution.value.gameAssetsMetadata,
+      activeBuild:versioned, networkOnly, signal,
+      onCancelable: () => { if (!signal.aborted) startupDownloadCancel.hidden = false; },
+      onDownload: () => reportProgress("素材辞書を取得して検証しています…", 0, null),
+      onProgress: reportProgress,
+    });
+    if (!prepared.ok) return prepared;
+  }
+  signal.throwIfAborted();
+  if (config.entry_scene !== "title")
+    return {...fail("The startup scene is not title"),
+      startupCode: "STARTUP_SCENE_INVALID",
+      startupMessage: "起動用の画面設定に問題があります。ゲームデータを再ダウンロードしてください。"};
+  const gameAssets = new GameAssets(wasm, source, distribution.value.version,
+    () => activeRuntime?.server?.session.state.player_id ?? null, distribution.value.gameAssetsMetadata, versioned);
+  const pendingDeletion = savedDeletion.ok && savedDeletion.value.control.pending;
+  const preparedGameData = await prepareStartupGameData({
+    gameAssets, files: distribution.value.files, readScene: (name, readSignal) => distribution.value.readScene(name, readSignal),
+    wasm, recoveryAssets, hasSource: source !== null, networkOnly, pendingDeletion,
+    signal, startupDownloadCancel,
+    onProgress:reportProgress,
+  });
+  signal.throwIfAborted();
+  if (!preparedGameData.ok) return preparedGameData;
+  const initiallyPrepared = preparedGameData.value;
+  if (request) await request.ready;
+  signal.throwIfAborted();
+  title.start();
+  signal.throwIfAborted();
+  const sceneSetup = await prepareSceneRuntime(wasm, distribution.value, {
+    signal,
+    onAudio: audio => { activeAudio = audio; },
+    onView: view => { activeView = view; },
+  });
+  signal.throwIfAborted();
+  if (!sceneSetup.ok) return sceneSetup;
+  const {runtime, view, audio, sceneAssets, questSceneTransition, sceneErrors, showError, showSceneError} = sceneSetup.value;
+  initializedSceneRuntime = runtime;
+  await settingsPanel.loadAudio(audio);
+  signal.throwIfAborted();
+  if (!pendingDeletion) {
+    const dictionaries = await boundary(() => requireStartupDictionarySnapshot(sceneAssets));
+    signal.throwIfAborted();
+    if (!dictionaries.ok) return Object.assign(dictionaries, {
+      path:dictionaries.exception?.assetPath,
+      startupCode:"ASSET_DICTIONARY_UNAVAILABLE",
+      startupMessage:"タイトル画面で使用する素材辞書を読み込めませんでした。",
+      logContext:{stage:"prepare_title_dictionaries"},
+    });
+    signal.throwIfAborted();
+  }
+  runtime.gameAssets = gameAssets;
+  installGameplayEntry(view, sceneAssets, gameAssets, () => runtime.server?.session);
+  runtime.questParty = new QuestPartyStorage(text => runtime.gameAssets.validateQuestParty(text),
+    () => runtime.gameAssets.questCatalogRevision);
+  const repairResultScene = () => distribution.value.repairScene("result_quest", (bytes, name) =>
+    decodeScene(wasm, bytes, name, {fatal:true}));
+  const localControllers = installLocalControllers(runtime, view, audio, showError, {
+    openSettings, assetSettings, repairResultScene,
+  });
+  const {deletionUI} = localControllers;
+  pendingDispose = runtime.disposeLocalControllers;
+  const dataRetry = document.querySelector("#game-data-retry");
+  const isCurrentRuntime = () => activeRuntime === runtime;
+  const dataStatus = createGameDataStatus({
+    dataRetry, current: isCurrentRuntime, source,
+    checkGameDataRevision: () => checkGameDataRevision(), redownload: () => prepareGameData(true),
+  });
+  const economyUI = installOfflineEconomyUI(runtime, {
+    current: isCurrentRuntime, showError,
+    repairGameData: redownload => {
+      if (dataRetry.disabled) return fail("ゲームデータを確認中です。");
+      return redownload ? prepareGameData(true, undefined, ["gacha_json"]) : checkGameDataRevision();
+    },
+  });
+  const {refreshOfflineEconomy} = economyUI;
+  const {getHomeVisit, installCommit} = createOfflineSceneVisit();
+  let prepareQuestBattle = null;
+  const questRecoveryUI = mountQuestRecoveryUI(runtime, {
+    getBattleEntry: () => prepareQuestBattle,
+  });
+  const {setStatus, showQuestRecovery} = questRecoveryUI;
+  const checkGameDataRevision = () => checkPublishedGameDataRevision(activeBuild);
+  const sceneVersion = distribution.value.version;
+  const {enterQuestScene, runAdmission} = prepareQuestAdmissionScene(runtime, view, sceneAssets,
+    {sceneVersion, questSceneTransition, showError});
+  const returnHome = () => runtime.transition("home", sceneVersion, sceneAssets.dictionaryGenerationId);
+  runtime.returnForQuestRecovery = name => {
+    if (!view.renderer.restoreFailed) return runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId);
+    if (!isCurrentRuntime()) return fail("画面が変更されました。");
+    const target = bootstrapRecoveryUrl(location.href, "quest");
+    stopActiveRuntime();
+    location.replace(target.href);
+    return ok(null);
+  };
+  const homeView = installOfflineHomeView(runtime, {current:isCurrentRuntime});
+  installHomeRewardGate(view, runtime);
+  const questSelection = new QuestSelectionView(document.querySelector("#offline-quest-selection"),
+    (id, revision) => runRepairableSceneAction(() => runtime.startOfflineQuest(id, revision)),
+    checkGameDataRevision,
+    () => dataRetry.disabled ? fail("ゲームデータを確認中です。")
+      : prepareGameData(true, undefined, ["quest_json", "quest_metadata_json"]));
+  const partyView = installQuestPartySceneView(runtime, view, () => economyUI.canLeave());
+  runtime.registerQuestBattleEntry = prepare => {
+    if (typeof prepare !== "function") return fail("クエストの戦闘画面を準備できません。");
+    prepareQuestBattle = prepare;
+    questSelection.refresh(runtime.gameAssets.questEntries, true, runtime.gameAssets.questCatalogRevision);
+    if (getHomeVisit()) showQuestRecovery(runtime.questRecovery);
+    return ok(null);
+  };
+  installQuestBattleScene(runtime, {
+    sceneIndex,
+    enterScene: (name, authorization = questSceneTransition, stage) =>
+      runtime.transition(name, sceneVersion, sceneAssets.dictionaryGenerationId, authorization, stage),
+    currentScene: () => activeRuntime === runtime ? runtime.active : null,
+  });
+  const enterQuest = installOfflineQuestEntry(runtime, {
+    partyView,
+    current: isCurrentRuntime,
+    getHomeVisit,
+    getGeneration: () => sceneAssets.dictionaryGenerationId,
+    checkReady: (name, generation, signal) => runtime.checkReady(name, sceneVersion, generation, signal),
+    getBattleEntry: () => prepareQuestBattle,
+    questPartyMessages, sceneErrors, showError, runAdmission,
+  });
+  installOfflineSceneActions(runtime, {
+    current: isCurrentRuntime,
+    questSceneTransition,
+    enterQuestScene: name => enterQuestScene(name),
+    checkReady: name => runtime.checkReady(name, sceneVersion, sceneAssets.dictionaryGenerationId),
+    partyView, questSelection,
+    drawGacha: economyUI.drawFromScene,
+    receiveRewards: () => rewardView.receive(),
+    closeResult: continueTransition => rewardView.visible
+      ? rewardView.close(continueTransition) : defeatView.close(continueTransition),
+    retryQuest: continueTransition => defeatView.chooseRetry(continueTransition),
+  });
+  const {restoreQuest, verifyQuestResume, clearCandidate} = createQuestRecovery(runtime, {
+    current: isCurrentRuntime, getHomeVisit, showQuestRecovery, showError, setStatus,
+  });
+  const prepareGameData = createGameDataPreparation(runtime, {
+    dataRetry, dataStatus, current: isCurrentRuntime, verifyQuestResume,
+    refreshQuestSelection: () => questSelection.refresh(runtime.gameAssets.questEntries,
+      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
+    refreshRewardItems: () => { rewardView.refreshItems(); void homeView.refresh(); },
+    refreshOfflineEconomy, questPartyMessages, showError,
+  });
+  const {rewardView, defeatView, isEnteringDefeatRetry} = mountQuestResultViews(runtime, {
+    current:isCurrentRuntime, getHomeVisit, returnHome, restoreQuest,
+    refreshGameData:() => prepareGameData(false), enterQuestScene, questSceneTransition, runAdmission,
+  });
+  const disposeLocal = runtime.disposeLocalControllers;
+  runtime.disposeLocalControllers = () => {
+    questRecoveryUI.dispose();
+    economyUI.dispose();
+    homeView.dispose();
+    rewardView.destroy();
+    defeatView.destroy();
+    partyView.close();
+    questSelection.close();
+    disposeLocal();
+  };
+  pendingDispose = runtime.disposeLocalControllers;
+  const commitEconomyScene = view.onCommit;
+  view.onCommit = name => {
+    commitEconomyScene(name);
+    economyUI.setScene(name);
+    homeView.setScene(name);
+  };
+  installCommit(view, {
+    partyView, questSelection,
+    showQuestSelection: () => questSelection.show(runtime.gameAssets.questEntries,
+      typeof prepareQuestBattle === "function", runtime.gameAssets.questCatalogRevision),
+    clearCandidate, showQuestRecovery, rewardView, defeatView, isEnteringDefeatRetry,
+    restoreQuest, verifyQuestResume,
+  });
+  questRecoveryUI.installActions({
+    current: isCurrentRuntime, getHomeVisit,
+    restoreQuest, checkGameDataRevision, prepareGameData, showError, repairResultScene,
+    enterQuest:(...args) => runRepairableSceneAction(() => enterQuest(...args)),
+  });
+  const runRepairableSceneAction = installSceneRetry(view, {
+    runtime, distribution: distribution.value, sceneVersion, sceneAssets, wasm,
+    current: isCurrentRuntime, showError, showSceneError,
+  });
+  if(!savedDeletion.ok)showError(savedDeletion.error, "データの削除状況を確認できませんでした。", "LOCAL_DELETION_STATUS_FAILED");
+  if(savedDeletion.ok&&savedDeletion.value.control.pending){
+    // Recovery must remain reachable even when a removed title asset cannot be prepared.
+    runtime.server=new ServerRuntime(wasm,config);activeRuntime=runtime;
+    deletionUI.setScene("title");document.querySelector("#startup").hidden=true;
+    await deletionUI.open();pendingDispose=null;return ok(runtime);
+  }
+  const indexed = await runtime.setIndex(sceneIndex);
+  signal.throwIfAborted();
+  if (!indexed.ok) return {...indexed, code: "SCENE_INDEX_INVALID"};
+  const entered = await runtime.transition("title", sceneVersion, sceneAssets.dictionaryGenerationId ?? 0, undefined, title.stage);
+  if (!entered.ok) return {...entered,
+    startupCode: entered.code ?? "TITLE_DISPLAY_FAILED",
+    startupMessage: "タイトル画面を表示できませんでした。画面に必要な画像や音声がそろっているか確認してください。"};
+  signal.throwIfAborted();
+  runtime.server = new ServerRuntime(wasm, config);
+  activeRuntime = runtime;
+  localControllers.start();
+  pendingDispose=null;
+  document.querySelector("#startup").hidden = true;
+  // Quest-only acquisition must not hold the home Scene behind an unavailable distribution.
+  void (async () => {
+    const economy = await boundary(refreshOfflineEconomy);
+    if (activeRuntime !== runtime) return;
+    if (!economy.ok) showError(economy.error, "所持データを読み込めませんでした。", "INVENTORY_READ_FAILED");
+    if (activeRuntime === runtime) await prepareGameData(false, initiallyPrepared);
+  })();
+  return ok(runtime);
+
+}
+
+retry.addEventListener("click", () => initialize(false, true));
+startupDownloadCancel.addEventListener("click", () => {
+  if (!startupDownload || startupDownloadCancel.disabled) return;
+  startupDownloadCancel.disabled = true;
+  startupDownload.abort();
+  message.textContent = "中止処理中…";
+});
+const settingsPanel = installSettingsPanel({
+  assetSettings, openSettings, recovery, redownload,
+  readState:() => ({runtime:activeRuntime, view:activeView, audio:activeAudio, starting, questStartSettings}),
+  loadDictionarySettings:() => assetSettingsUI.load(),
+});
+function settingsBusy() {
+  return settingsPanel.busy ||
+    activeRuntime?.localSettingsBusy?.() || assetSettingsUI.busy;
+}
+document.querySelector("#return-title").addEventListener("click", () => {
+  if (starting || settingsBusy()) return;
+  assetSettings.close();
+  void initialize();
+});
+document.querySelector("#settings-distribution-repair").addEventListener("click", () => {
+  if (starting || settingsBusy()) return;
+  assetSettings.close();
+  void initialize(true);
+});
+const dictionaryMaintenance = installDictionaryMaintenance({
+  assetSettings, recovery, readRuntime:() => activeRuntime,
+  isStarting:() => starting, setStarting:value => { starting = value; },
+  settingsBusy, stopClientRuntime:stopActiveRuntime, restart:initialize,
+});
+const assetSettingsUI = installDictionarySettingsUI({
+  assetSettingsStatus,
+  allowDictionaryUpdate: document.querySelector("#allow-dictionary-update"),
+  operatorStatus: document.querySelector("#operator-dictionary-policy"),
+});
+redownload.addEventListener("click", () => initialize(true));
+document.querySelector("#reload").addEventListener("click", () => location.reload());
+initialize();

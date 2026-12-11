@@ -1,0 +1,143 @@
+import {QuestClock} from "./quest-clock.js";
+import {resumeQuestCheckpoint} from "../storage/quest-storage.js";
+import {QUEST_DATA_CHANGED, saveCatalogQuestWave, verifyCatalogQuestCheckpoint} from "../storage/catalog-quest-inputs.js";
+import {retryQuestWave, retrySavedQuest} from "../storage/quest-retry.js";
+import {startCatalogQuestWave} from "../storage/quest-start.js";
+import {abandonDefeatedQuest, advanceQuestWave, finalizeQuest, finalizeQuestDefeat} from "../storage/quest-wave-transitions.js";
+import {fail, ok} from "../../shared/io.js";
+
+export class CatalogQuestSession {
+  #wasm;
+  #readCore;
+  #readMarker;
+  #questReady;
+  #questRewardCapacity;
+  #questWaves = new WeakMap();
+  #questClock = new QuestClock();
+  #advancingQuestWaves = new WeakSet();
+  #pendingQuestRetirements = new WeakMap();
+
+  constructor(wasm, {readCore, readMarker, questReady, questRewardCapacity}) {
+    this.#wasm = wasm;
+    this.#readCore = readCore;
+    this.#readMarker = readMarker;
+    this.#questReady = questReady;
+    this.#questRewardCapacity = questRewardCapacity;
+  }
+
+  get activeWave() { return this.#questClock.wave; }
+
+  #readCatalog() { return {core:this.#readCore(), marker:this.#readMarker()}; }
+
+  verifyQuestCheckpoint(checkpoint, options) {
+    return verifyCatalogQuestCheckpoint(this.#wasm, () => this.#readCatalog(),
+      (wave, input) => this.#questWaves.set(wave, input), checkpoint, options);
+  }
+  #currentWaveInput(wave) {
+    const input = this.#questWaves.get(wave);
+    return input?.marker === this.#readMarker() ? input : null;
+  }
+  activateQuestClock(wave) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    this.#questClock.attach(wave);
+    return ok(null);
+  }
+  detachQuestClock(wave) { this.#questClock.detach(wave); }
+  setQuestForeground(value) { this.#questClock.setForeground(value); }
+  resetQuestClock() { this.#questClock.reset(); }
+  get questForeground() { return this.#questClock.foreground; }
+  tickQuestClock(now) { this.#questClock.tick(now); }
+  activeQuestBattleHud() {
+    const wave = this.#questClock.wave;
+    return wave ? this.#readCore().quest_battle_hud(wave) : null;
+  }
+  selectActiveQuestAction(manual) {
+    const wave = this.#questClock.wave;
+    return wave ? this.selectQuestAction(wave, manual) : ok(null);
+  }
+  changeActiveQuestOption(option, now) { this.#questClock.changeOption(option, now); }
+  resumeQuestWave(checkpointDigest, current) {
+    return resumeQuestCheckpoint(checkpointDigest,
+      checkpoint => this.verifyQuestCheckpoint(checkpoint, {restore: true, current}), current);
+  }
+  startQuestWave(questId, readStartInputs, options) {
+    return startCatalogQuestWave({
+      wasm:this.#wasm,
+      readCatalog:() => this.#readCatalog(),
+      questReady:id => this.#questReady(id),
+      questRewardCapacity:(id, party) => this.#questRewardCapacity(id, party),
+      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
+      waves:this.#questWaves,
+    }, questId, readStartInputs, options);
+  }
+  #saveQuestWave(wave, storage, input, current = () => true) {
+    return saveCatalogQuestWave(this.#wasm, this.#questStorageContext(), wave, storage, input, current);
+  }
+  prepareQuestNormalTargets(wave, origin) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().prepare_quest_normal_targets(wave, origin));
+  }
+  applyQuestNormalHit(wave, index) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().apply_quest_normal_hit(wave, index));
+  }
+  reserveQuestAllySkill(wave, instanceId) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().reserve_quest_ally_skill(wave, instanceId));
+  }
+  selectQuestAction(wave, manual = null) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    if (!this.#questClock.foreground) return ok(null);
+    if (manual !== null) wave.tick_clock(performance.now());
+    return JSON.parse(this.#readCore().select_quest_action(wave, JSON.stringify(manual)));
+  }
+  questBattleView(wave) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().quest_battle_view(wave));
+  }
+  executeQuestAllySkill(wave) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().execute_quest_ally_skill(wave));
+  }
+  takeQuestAction(wave) {
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().take_quest_action(wave));
+  }
+  beginQuestStep(wave) {
+    if (!this.#questClock.foreground) return ok(null);
+    if (!this.#currentWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+    return JSON.parse(this.#readCore().begin_quest_step(wave));
+  }
+  #questStorageContext() {
+    return {
+      readWaveInput:wave => this.#currentWaveInput(wave),
+      readCatalog:() => this.#readCatalog(),
+      savingWaves:this.#advancingQuestWaves,
+      retirements:this.#pendingQuestRetirements,
+      saveWave:(wave, storage, input, current) => this.#saveQuestWave(wave, storage, input, current),
+      detachClock:wave => this.detachQuestClock(wave),
+      readMarker:this.#readMarker,
+      questRewardCapacity:(id, party) => this.#questRewardCapacity(id, party),
+      verifyQuestCheckpoint:(checkpoint, options) => this.verifyQuestCheckpoint(checkpoint, options),
+      forgetWave:wave => this.#questWaves.delete(wave),
+    };
+  }
+  advanceQuestWave(wave, storage, onRetired, current) {
+    return advanceQuestWave(this.#questStorageContext(), wave, storage, onRetired, current);
+  }
+  finalizeQuest(wave, storage, onRetired) {
+    return finalizeQuest(this.#questStorageContext(), wave, storage, onRetired);
+  }
+  finalizeQuestDefeat(wave, storage) {
+    return finalizeQuestDefeat(this.#questStorageContext(), wave, storage);
+  }
+  retryQuestWave(wave, storage, current, beforeAllocation) {
+    return retryQuestWave(this.#questStorageContext(), wave, storage, current, beforeAllocation);
+  }
+  retrySavedQuest(expectedDigest, current, beforeAllocation) {
+    return retrySavedQuest(this.#questStorageContext(), expectedDigest, current, beforeAllocation);
+  }
+  abandonDefeatedQuest(wave, storage) {
+    return abandonDefeatedQuest(this.#questStorageContext(), wave, storage);
+  }
+}

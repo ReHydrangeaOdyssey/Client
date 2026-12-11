@@ -1,0 +1,3170 @@
+import core from "./wasm-core.mjs";
+import {installOfflineSceneActions} from "../web/quest/navigation/offline-scene-actions.js";
+import {questAdmissionLoading, waitForQuestAdmissionStage} from "../web/quest/admission/quest-admission-loading.js";
+import {installOfflineEconomyUI} from "../web/economy/offline-economy-ui.js";
+import {installOfflineHomeView} from "../web/quest/navigation/offline-home-view.js";
+import assert from "node:assert/strict";
+import test from "node:test";
+import {readFile} from "node:fs/promises";
+import {runInNewContext} from "node:vm";
+import {webcrypto, createHash} from "node:crypto";
+import {SceneRuntime} from "../web/scene/scene-runtime.js";
+import {displayInitialProgressScene} from "../web/scene/startup/initial-progress-scene.js";
+import {createImportProgress, describeDirectImport, describeStagedImport, importSummary} from "../web/data/legacy-import/asset-import-results.js";
+import {createAssetImportScreen} from "../web/data/legacy-import/asset-import-screen.js";
+import {describeImportInterruption, importPausedMessage} from "../web/data/legacy-import/asset-import-errors.js";
+import {resolveBindings} from "../web/scene/scene-bindings.js";
+import {confirmCriticalSceneFiles, SceneView} from "../web/scene/scene-view.js";
+import {invalidateSceneAudio, prepareSceneAudio} from "../web/scene/scene-audio.js";
+import {loadSceneModel} from "../web/scene/scene-resources.js";
+import {SceneInput} from "../web/scene/scene-input.js";
+import {installQuestForeground} from "../web/quest/battle/quest-foreground.js";
+import {WebGLRenderer} from "../web/graphics/webgl-renderer.js";
+import {installSceneRetry} from "../web/scene/scene-retry.js";
+import {createGameDataPreparation} from "../web/data/game-assets/game-data-preparation.js";
+import {titlePreparation} from "../web/data/startup/title-preparation.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
+import {verifyBuildDictionaryCompatibility} from "../web/data/dictionary/build-dictionary-compatibility.js";
+import {checkDistributionRevision, prepareDistribution, readVerifiedScene} from "../web/data/distribution/distribution.js";
+import {createDistributionScenes} from "../web/data/distribution/distribution-scenes.js";
+import {collectDistributionFiles} from "../web/data/distribution/distribution-downloads.js";
+import {runPlannedImportPhases, savePlannedImports, selectImportCandidates} from "../web/data/legacy-import/asset-import-plan.js";
+import {validateStaticSources} from "../web/data/distribution/static-source-validation.js";
+import {connectTrialAssets, serveTrialAssets} from "../web/data/client-build/trial-asset-channel.js";
+import {allocateLocalId, assetWriterTransaction} from "../web/data/storage/offline-store.js";
+import {collectTrialModules, rewriteTrialImports} from "../web/data/client-build/trial-module-graph.js";
+import {checkDictionaryRelease, stageDictionaryRelease} from "../web/data/dictionary/dictionary-release.js";
+import {repairSavedDictionaryRelease} from "../web/data/dictionary/dictionary-release-repair.js";
+import {selectClientBuild, selectedClientBuild} from "../web/data/client-build/client-build-storage.js";
+
+test("the title hides economy controls and Gacha entry waits for verified receipts", async t => {
+  const html = await readFile(new URL("../web/index.html", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /data-draw-action|data-gacha-code|id="offline-item-balances"/);
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  const retry = {}, status = {}, awards = {replaceChildren(...rows){ this.rows = rows; }};
+  const history = {replaceChildren(...options) { this.options = options; }};
+  const lookup = {};
+  const nodes = new Map([["#offline-inventory-retry", retry], ["#offline-draw-status", status],
+    ["#offline-draw-awards", awards], ["#offline-draw-history", history], ["#offline-draw-lookup", lookup]]);
+  const result = {querySelector:selector => nodes.get(selector)};
+  nodes.set("#offline-draw-result", result);
+  const owned = {replaceChildren(...rows){ this.rows = rows; }};
+  const inventoryRetry = {}, inventoryStatus = {};
+  const inventory = {querySelector:selector => ({ol:owned, "[role=status]":inventoryStatus,
+    "#offline-unit-inventory-retry":inventoryRetry})[selector]};
+  nodes.set("#offline-gacha-inventory", inventory);
+  const enhancement = {};
+  nodes.set("#offline-unit-enhancement-status", enhancement);
+  const balances = {}, dataRepair = {}, repairStatus = {}, drawProgress = {};
+  const fixedOptions = {replaceChildren(...rows) { this.rows = rows; }};
+  const bindingStatus = {};
+  const gachaNodes = new Map([["[data-gacha-balances]", balances],
+    ["[data-gacha-draw-progress]", drawProgress],
+    ["[data-gacha-data-repair]", dataRepair], ["[data-gacha-data-status]", repairStatus],
+    ["[data-gacha-fixed-options]", fixedOptions], ["[data-gacha-binding-status]", bindingStatus]]);
+  const gachaControls = {querySelector:selector => gachaNodes.get(selector)};
+  nodes.set("#offline-gacha-controls", gachaControls);
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{
+    querySelector:selector => nodes.get(selector), createElement:tag => tag === "canvas"
+      ? {getContext:() => null} : {children:[], append(...children) { this.children.push(...children); }},
+  }});
+  const runtime = {active:{scene:"title"}, gameAssets:{
+    hasVerifiedCharacterMaster:true,
+    gachaButtonDraw:code => JSON.parse(gameAssets.gacha_button_draw(code)),
+    gachaReady:() => ({ok:true}),
+    characterChoices:async () => [{character_id:1001,label:"Fixture / ID 1001"}],
+    readCharacterFallbackImage:async () => ({ok:true,value:{width:40,height:40,close() { imageClosed = true; }}}),
+  }, offlineEconomy:{ok:true, value:{
+    latestDraw:{gacha_operation_id:12, awarded:[]}, recoveredDraw:null, inventory:{ok:true}, receiptIds:[12,2],
+    owned:[null], balances:{"1":10,"3":100},
+  }}};
+  const gameAssets = new core.GameAssetsCore();
+  t.after(() => gameAssets.free());
+  const repairRequests = [];
+  const receiptRequests = new Map();
+  let imageClosed = false;
+  const errors = [];
+  let current = true;
+  let inventorySyncFailed = false;
+  const ui = installOfflineEconomyUI(runtime, {current:() => current,
+    readDrawReceipt:id => new Promise(resolve => receiptRequests.set(id, resolve)),
+    readDrawHistory:async () => inventorySyncFailed
+      ? {owned:null, inventory:{ok:false,error:"Cannot synchronize"}} : ({owned:[null,{character_id:1001,owned_instance_id:3},null,
+      {character_id:1001,owned_instance_id:4}],inventory:{ok:true},receiptIds:[],latestDraw:null,recoveredDraw:null}),
+    showError:(_detail, _message, code) => errors.push(code),
+    repairGameData:async redownload => {
+      repairRequests.push(redownload);
+      return {ok:true};
+    }});
+  ui.setScene("title");
+  assert.equal(result.hidden, true);
+  assert.equal(inventory.hidden, true);
+  assert.equal(gachaControls.hidden, true);
+  assert.equal((await ui.drawFromScene("GACHA_RARE_1")).ok, false);
+  ui.setScene("gacha");
+  assert.equal(result.hidden, false);
+  assert.equal(inventory.hidden, true);
+  assert.equal(gachaControls.hidden, false);
+  current = false;
+  result.open = true;
+  result.ontoggle();
+  assert.equal(gachaControls.hidden, true);
+  result.open = false;
+  result.ontoggle();
+  assert.equal(gachaControls.hidden, false);
+  current = true;
+  assert.equal(fixedOptions.hidden,true);
+  assert.match(bindingStatus.textContent,/抽選ボタンを利用できません/);
+  assert.match(status.textContent, /確認しています/);
+  runtime.hasSceneAction = (scene, code) => scene === "gacha" && code === "GACHA_RARE_1";
+  ui.setScene("gacha");
+  assert.equal(fixedOptions.hidden,false);
+  assert.match(bindingStatus.textContent,/一部の抽選ボタン/);
+  assert.match(fixedOptions.rows[0].textContent,/聖王石で1連（5）.*所持・残高未確認/);
+  assert.deepEqual(history.options, []);
+  assert.equal(lookup.disabled, true);
+  runtime.gameAssets.gachaReady = () => ({ok:false,kind:"unavailable"});
+  ui.setScene("gacha");
+  assert.equal(dataRepair.hidden, false);
+  const repairing = dataRepair.onclick();
+  assert.equal(ui.canLeave().ok, false);
+  runtime.active.scene = "gacha";
+  const drawDuringRepair = ui.drawFromScene("GACHA_RARE_1");
+  runtime.active.scene = "title";
+  assert.equal((await drawDuringRepair).ok, false);
+  await repairing;
+  assert.equal(ui.canLeave().ok, true);
+  runtime.gameAssets.gachaReady = () => ({ok:false,kind:"invalid_published_data"});
+  ui.setScene("gacha");
+  await dataRepair.onclick();
+  assert.deepEqual(repairRequests, [true, false]);
+  runtime.active.scene = "gacha";
+  let quote;
+  runtime.gameAssets.quoteDraw = () => new Promise(resolve => { quote = resolve; });
+  const pendingDraw = ui.drawFromScene("GACHA_RARE_1");
+  assert.match(drawProgress.textContent, /抽選条件/);
+  assert.equal(ui.canLeave().ok, false);
+  result.open = true;
+  result.ontoggle();
+  assert.equal(result.open, false);
+  quote({ok:false, error:"Quote unavailable"});
+  assert.equal((await pendingDraw).ok, false);
+  assert.equal(drawProgress.hidden, true);
+  runtime.active.scene = "title";
+  runtime.offlineEconomy.value = {
+    latestDraw:null, recoveredDraw:null, inventory:{ok:true},
+    lookupFailure:{ok:false, kind:"receipt_missing", error:"Saved draw not found"},
+  };
+  ui.setScene("gacha");
+  assert.match(status.textContent, /確認しています/);
+  assert.equal(result.open, false);
+  assert.equal(retry.hidden, true);
+  runtime.offlineEconomy.value = {latestDraw:null, inventory:{ok:false,error:"sync failed"}};
+  runtime.active.scene = "gacha";
+  const blockedDraw = ui.drawFromScene("GACHA_RARE_1");
+  runtime.active.scene = "title";
+  assert.equal((await blockedDraw).code,"GACHA_INVENTORY_SYNC_REQUIRED");
+  assert.equal(result.open,true);
+  assert.equal(retry.hidden,false);
+  const older = ui.refreshOfflineEconomy(12, true);
+  const newer = ui.refreshOfflineEconomy(15, true);
+  const receipt = id => ({ok:true,value:{receipt:{gacha_operation_id:id,awarded:[
+    {character_id:1001,owned_instance_id:3}, {character_id:11001,owned_instance_id:4},
+  ]},receiptIds:[15,12]}});
+  receiptRequests.get(12)(receipt(12));
+  await older;
+  assert.equal(runtime.offlineEconomy.value.latestDraw,null);
+  const repeated = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await Promise.all([newer,repeated]);
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(awards.rows.map(row => row.children[0]),
+    ["Fixture / ID 1001・所持個体 3", "Character ID 11001（Master未収録）・所持個体 4"]);
+  assert.equal(imageClosed,true);
+  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
+  runtime.gameAssets.questCatalogRevision = "pending";
+  let finishOldName;
+  runtime.gameAssets.characterChoices = () => new Promise(resolve => { finishOldName = resolve; });
+  const pendingMaster = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await pendingMaster;
+  runtime.gameAssets.questCatalogRevision = "repaired";
+  finishOldName([{character_id:1001,label:"Obsolete / ID 1001"}]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(awards.rows[0].children[0],"Character ID 1001・所持個体 3");
+  assert.deepEqual(errors,["CHARACTER_FALLBACK_LOAD_FAILED"]);
+  runtime.gameAssets.characterChoices = async () => [{character_id:1001,label:"Updated / ID 1001"}];
+  const updatedMaster = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await updatedMaster;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(awards.rows[0].children[0],"Updated / ID 1001・所持個体 3");
+  ui.setScene("title");
+  runtime.gameAssets.hasVerifiedCharacterMaster = false;
+  ui.setScene("gacha");
+  const withoutMaster = ui.refreshOfflineEconomy(15, true);
+  receiptRequests.get(15)(receipt(15));
+  await withoutMaster;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(awards.rows.map(row => row.children[0]),
+    ["Character ID 1001・所持個体 3", "Character ID 11001・所持個体 4"]);
+  const selectOlder = ui.refreshOfflineEconomy(12, true);
+  receiptRequests.get(12)(receipt(12));
+  await selectOlder;
+  const refreshOpenReceipt = ui.refreshOfflineEconomy();
+  receiptRequests.get(12)(receipt(12));
+  await refreshOpenReceipt;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
+  const lookupFailure = ui.refreshOfflineEconomy(12, true);
+  receiptRequests.get(12)({ok:false,error:"sync failed",kind:"recovery_required",
+    exception:new DOMException("sync failed", "QuotaExceededError")});
+  await lookupFailure;
+  assert.equal(history.value,"12");
+  assert.equal(retry.hidden,false);
+  assert.match(status.textContent, /空き容量.*\nエラーコード：STORAGE_FULL/);
+  assert.equal(runtime.offlineEconomy.value.latestDraw,null);
+  const retryLookup = retry.onclick();
+  receiptRequests.get(12)(receipt(12));
+  await retryLookup;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,12);
+  const lookupBeforeClosing = ui.refreshOfflineEconomy(15, true);
+  result.open = false;
+  result.ontoggle();
+  receiptRequests.get(15)(receipt(15));
+  await lookupBeforeClosing;
+  assert.equal(result.open,false);
+  assert.equal(gachaControls.hidden,false);
+  const obsoleteReceipt = ui.refreshOfflineEconomy(16, true);
+  ui.setScene("title");
+  ui.setScene("gacha");
+  receiptRequests.get(16)(receipt(16));
+  await obsoleteReceipt;
+  assert.equal(runtime.offlineEconomy.value.latestDraw.gacha_operation_id,15);
+  assert.equal(result.open,false);
+  ui.setScene("title");
+  assert.equal(result.hidden, true);
+  assert.equal(result.open, false);
+  runtime.active = {scene:"unit_list"};
+  ui.setScene("unit_list");
+  await ui.refreshOfflineEconomy(null,true);
+  assert.equal(inventory.hidden,false);
+  assert.equal(result.hidden,true);
+  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
+  assert.deepEqual(owned.rows.map(row => row.children[0]),
+    ["Character ID 1001・所持個体 3","Character ID 1001・所持個体 4"]);
+  inventorySyncFailed = true;
+  await ui.refreshOfflineEconomy(null,true);
+  assert.match(inventoryStatus.textContent, /GACHA_INVENTORY_SYNC_FAILED/);
+  assert.equal(owned.rows.length,0);
+  assert.equal(inventoryRetry.hidden,false);
+  inventorySyncFailed = false;
+  const recoveringInventory = inventoryRetry.onclick();
+  assert.equal(inventoryRetry.disabled,true);
+  await recoveringInventory;
+  assert.equal(inventoryRetry.disabled,false);
+  assert.equal(inventoryRetry.hidden,true);
+  assert.equal(inventoryStatus.textContent,"所持 2 / 4");
+  ui.setScene("unit_enhance");
+  assert.equal(inventory.hidden,true);
+  assert.equal(enhancement.hidden,false);
+});
+
+test("Home progress ignores reads from an obsolete catalog or visit", async t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "document");
+  t.after(() => saved ? Object.defineProperty(globalThis, "document", saved) : delete globalThis.document);
+  const createElement = () => ({children:[], append(...nodes) { this.children.push(...nodes); }});
+  const progress = {...createElement(), replaceChildren() { this.children = []; }};
+  const controls = new Map([["details", {}],
+    ["[role=status]", {}], ["[data-home-progress]", progress]]);
+  const panel = {hidden:true, querySelector:selector => controls.get(selector)};
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{
+    querySelector:() => panel, addEventListener(){}, removeEventListener(){}, createElement,
+  }});
+  const pending = [];
+  const gameAssets = {questCatalogRevision:"first", homeProgress() {
+    return new Promise(resolve => pending.push(resolve));
+  }};
+  const runtime = {gameAssets};
+  const view = installOfflineHomeView(runtime, {
+    current:() => true,
+  });
+  try {
+    view.setScene("title");
+    assert.equal(panel.hidden,true);
+    view.setScene("home");
+    assert.equal(panel.hidden,false);
+    const details = controls.get("details");
+    details.open = true;
+    const load = details.ontoggle();
+    gameAssets.questCatalogRevision = "second";
+    const data = amount => ({ok:true,value:{balances:[{name:"Gold",amount}],episode:[],history:[]}});
+    pending.shift()(data(1));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(progress.children,[]);
+    pending.shift()(data(2));
+    await load;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：2");
+    const obsolete = view.refresh();
+    const newest = view.refresh();
+    pending.pop()(data(4));
+    await newest;
+    pending.pop()(data(3));
+    await obsolete;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：4");
+    const replaced = view.refresh();
+    runtime.gameAssets = {...gameAssets};
+    pending.shift()(data(5));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(progress.children,[]);
+    pending.shift()(data(6));
+    await replaced;
+    assert.equal(progress.children[0].children[1].children[0].textContent,"Gold：6");
+  } finally { view.dispose(); }
+});
+
+test("only the latest game-data preparation updates progress and saved party", async () => {
+  const reports = [];
+  const pending = [];
+  const retry = {};
+  const runtime = {gameAssets:{prepare:options => new Promise(resolve => pending.push({options, resolve}))},
+    questParty:{read:async () => ({ok:true,value:"party"})}};
+  const prepare = createGameDataPreparation(runtime, {
+    current:() => true, dataRetry:retry,
+    dataStatus:{onProgress:task => reports.push(task), showDataStatus:result => reports.push(result.value),
+      finish() { reports.push("finished"); retry.disabled = false; }},
+    refreshQuestSelection() {}, verifyQuestResume:async () => {},
+  });
+  const older = prepare(false);
+  const newest = prepare(true);
+  pending[0].options.onProgress("old progress");
+  pending[0].resolve({ok:true,value:"old"});
+  await older;
+  assert.deepEqual(reports,[]);
+  assert.equal(retry.disabled,true);
+  pending[1].options.onProgress("new progress");
+  pending[1].resolve({ok:true,value:"new"});
+  await newest;
+  assert.deepEqual(reports,["new progress","new","finished"]);
+  assert.equal(runtime.questPartyState.value,"party");
+});
+
+test("the isolated title module graph resolves all static Scene dependencies from the verified input map", async () => {
+  const modules = new Map(await collectTrialModules(["scene/trial-scene-renderer.js"], path =>
+    readFile(new URL("../web/" + path, import.meta.url), "utf8")));
+  assert.ok(modules.has("reorsg-trial/graphics/webgl-renderer.js"));
+  assert.ok(modules.has("reorsg-trial/audio/trial-audio.js"));
+  assert.ok(modules.has("reorsg-trial/data/client-build/trial-asset-channel.js"));
+  for (const source of modules.values())
+    assert.doesNotMatch(source, /(^[ \t]*import[ \t]*|\bfrom[ \t]+)["']\.\.?\//m);
+  assert.throws(() => rewriteTrialImports("scene/trial-scene-renderer.js", 'import "https://example.test/remote.js";'),
+    /Unsupported import/);
+});
+
+test("published Client entry points resolve static dependencies without retired import modules", async () => {
+  const roots = ["app.js", "data/bootstrap-install.js", "data/bootstrap-quest-recovery.js",
+    "data/client-build/client-build-trial.js", "data/client-build/client-build-startup.js"];
+  const modules = new Map(await collectTrialModules(roots, path => {
+    assert.ok(!path.startsWith("data/legacy-import/"), `Published Client depends on ${path}`);
+    const source = path === "pkg/reorsg_client.js" ? "../target/contract-wasm/reorsg_client.js" : "../web/" + path;
+    return readFile(new URL(source, import.meta.url), "utf8");
+  }));
+  for (const path of ["data/storage/offline-store.js", "data/distribution/distribution.js",
+    "data/dictionary/dictionary-release.js", "data/local-deletion/local-deletion.js",
+    "quest/admission/quest-entry.js", "quest/battle/quest-battle-controller.js"]) {
+    assert.ok(modules.has(`reorsg-trial/${path}`), `Missing dependency ${path}`);
+  }
+});
+
+test("trial rendering can request verified asset bytes but has no write operation", async () => {
+  const {port1, port2} = new MessageChannel();
+  const client = connectTrialAssets(port2);
+  const pending = Promise.withResolvers();
+  const reading = Promise.withResolvers();
+  const released = Promise.withResolvers();
+  let releaseCount = 0;
+  const stop = serveTrialAssets(port1, {
+    paths:async () => new Set(["ui/test.png"]),
+    file:async () => {
+      reading.resolve();
+      return pending.promise;
+    },
+    bytes:async path => {
+      assert.equal(path, "./assets/ui/test.png");
+      return {bytes:new Uint8Array([9, 8, 7]).buffer, hash:"verified", extension:"png"};
+    },
+  }, () => { releaseCount++; released.resolve(); });
+  try {
+    assert.deepEqual(await client.request("paths", "png"), ["ui/test.png"]);
+    const resource = await client.request("bytes", "./assets/ui/test.png");
+    assert.deepEqual([...new Uint8Array(resource.bytes)], [9, 8, 7]);
+    assert.equal(resource.hash, "verified");
+    await assert.rejects(client.request("writeFile", "./assets/ui/test.png"), /Unsupported trial asset request/);
+    const request = assert.rejects(client.request("file", "./assets/ui/test.png"), /channel closed/);
+    await reading.promise;
+    stop();
+    assert.equal(releaseCount, 0);
+    client.close();
+    await request;
+    pending.resolve(new Blob());
+    await released.promise;
+    stop();
+    assert.equal(releaseCount, 1);
+  } finally { client.close(); stop(); pending.resolve(new Blob()); }
+  await assert.rejects(client.request("paths", "png"), /channel closed/);
+});
+
+test("trial mode rejects writer tickets and ID allocation before opening IndexedDB", async t => {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "location");
+  t.after(() => original ? Object.defineProperty(globalThis, "location", original) : delete globalThis.location);
+  Object.defineProperty(globalThis, "location", {configurable:true, value:new URL("https://client.test/?client_trial=1")});
+  await assert.rejects(allocateLocalId("operation_id"), /試験起動中/);
+  await assert.rejects(assetWriterTransaction(() => assert.fail("writer callback"), true), /試験起動中/);
+});
+
+test("title preflight checks only critical source files without a renderer", async () => {
+  const scene = {
+    assets: {bgm:{theme:{file:"./assets/music/title.hca"}}, se:{extra:{file:"./assets/music/extra.hca"}},
+      background:{},animation:{},ui:{image:{},button:{},"toggle button":{},window:{}}},
+    asset_order:[], critical:["bgm.theme"], prefetch:["se.extra"],
+  };
+  const requests = [];
+  const assets = {file: async path => { requests.push(path); throw new Error("missing test asset"); }};
+  const result = await confirmCriticalSceneFiles(scene, assets);
+  assert.equal(result.path, "./assets/music/title.hca");
+  assert.equal(result.code, "SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.deepEqual(requests, ["./assets/music/title.hca"]);
+  const controller = new AbortController();
+  await assert.rejects(confirmCriticalSceneFiles({...scene, critical:["bgm.theme", "se.extra"]}, {
+    async file(path) {
+      assert.equal(path, "./assets/music/title.hca");
+      controller.abort();
+    },
+  }, controller.signal), {name:"AbortError"});
+});
+
+test("lazy Scene redraw reports the failed asset without rejecting its load task", async () => {
+  const state = {scene:{scene:"home"}, ready:new Set(), images:new Set()};
+  const model = {kind:"image", ref:"ui.image.lazy", imageStates:["normal"], data:{file:"./assets/ui/lazy.png"}};
+  const exception = new Error("Redraw failed");
+  const errors = [];
+  await loadSceneModel({
+    current:state, renderer:{prepareImages() {}},
+    refresh() { throw exception; },
+    onError:(...args) => errors.push(args),
+  }, state, model, {image:async () => ({width:10,height:10})});
+  assert.equal(state.ready.has(model.ref), true);
+  assert.deepEqual(errors, [["Redraw failed", "GRAPHICS_DRAW_FAILED",
+    {exception, path:model.data.file, reference:model.ref, scene:"home"}]]);
+});
+
+test("cancelled battle Scene preparation releases decoded button images without publishing them", async () => {
+  const controller = new AbortController();
+  const released = [];
+  const bitmap = {close() { released.push("closed"); }};
+  const state = {signal:controller.signal, ready:new Set()};
+  const model = {kind:"button", ref:"ui.button.begin", imageStates:["idle", "on push"], data:{state:{
+    idle:{file:"./assets/ui/idle.png", uv:{}},
+    "on push":{file:"./assets/ui/push.png", uv:{}},
+  }}};
+  await loadSceneModel({
+    renderer:{release:resource => released.push(resource), prepareImages:() => assert.fail("Cancelled bitmap uploaded")},
+  }, state, model, {
+    image(source, {signal}) {
+      assert.equal(signal, controller.signal);
+      assert.equal(source.file, "./assets/ui/idle.png");
+      controller.abort();
+      return bitmap;
+    },
+  });
+  assert.deepEqual(released, [bitmap, "closed"]);
+  assert.equal(state.ready.size, 0);
+  assert.equal(model.error, undefined);
+});
+
+test("offline startup reconciles an interrupted activation only after OPFS readback", async t => {
+  const sha256 = value => createHash("sha256").update(value).digest("hex");
+  const bodies = {
+    "runtime_config.json": '{"entry_scene":"title"}',
+    "assets/scene/scene_index.json": JSON.stringify({scenes:["home", "title"].map(scene_name => ({
+      scene_name, scene_id: Number.parseInt(sha256(scene_name).slice(0, 12), 16),
+    }))}),
+    "assets/scene/title.json": JSON.stringify({version:2, scene:"title",
+      assets:{bgm:{},se:{},background:{},animation:{},
+        ui:{image:{},button:{}, "toggle button":{},window:{}}},
+      asset_order:[],critical:[],prefetch:[]}),
+    "assets/scene/home.json": "{}",
+    "assets/fallback_assets/character.png": "release-verified-by-startup",
+  };
+  bodies["assets/scene/home.json"] = bodies["assets/scene/title.json"].replace('"scene":"title"', '"scene":"home"');
+  const files = Object.keys(bodies).sort().map(path => ({
+    path:"./" + path, size_bytes: Buffer.byteLength(bodies[path]),
+    sha256: sha256(bodies[path]), required_for:path.endsWith("/home.json") ? "scene" : "client",
+  }));
+  const manifest = JSON.stringify({schema_version:2, client_build_id:7, files});
+  const version = sha256(manifest);
+  const record = {stage:"verified", operation_id:1, target_identity:{unit:"client", version},
+    manifest_sha256:sha256(manifest)};
+  const records = [];
+  const recoveryLocks = [];
+  let opfsConfig = "{}";
+  let homeDownload;
+  let homeFile;
+  let homeCache;
+  let activeVersion = version;
+  const storageRecords = new Map([["quest:asset-writer-store-uninitialized",true]]);
+  const db = {close() {}, transaction() {
+    let pending = 0;
+    const tx = {objectStore: store => ({
+      get(key) {
+        const request = {};
+        pending++;
+        queueMicrotask(() => {
+          request.result = storageRecords.get(`${store}:${key}`);
+          request.onsuccess();
+          if (--pending === 0) tx.oncomplete();
+        });
+        return request;
+      },
+      put: (value,key) => storageRecords.set(`${store}:${key}`,value),
+    })};
+    return tx;
+  }};
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    getFileHandle: async name => ({
+      getFile: async () => {
+        assert.notEqual(name, "character.png");
+        return new Blob([name === "runtime_config.json"
+          ? opfsConfig : name === "home.json" ? homeFile : bodies["assets/scene/" + name]]);
+      },
+      createWritable: async () => ({
+        write: async bytes => {
+          assert.equal(name, "home.json");
+          assert.equal(storageRecords.get("asset_writer_state:owner").tickets[0].state,"issued");
+          homeFile = bytes;
+        },
+        close: async () => {},
+      }),
+    }),
+  };
+  const globals = {
+    location: new URL("https://client.invalid/"),
+    navigator: {locks:{request: async (key, _options, callback) => {
+      recoveryLocks.push(key);
+      return callback({});
+    }},
+      storage:{getDirectory: async () => directory}},
+    indexedDB:{open() {
+      const request = {result:db};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }},
+    fetch: async (path, options) => {
+      assert.notEqual(homeDownload, undefined, "offline startup must not fetch");
+      assert.equal(path, "./assets/scene/home.json");
+      assert.equal(options.headers["X-ReORSG-Redownload"], "1");
+      return new Response(homeDownload);
+    },
+    caches: {open: async name => ({
+      match: async url => {
+        const path = new URL(url).pathname.slice(1);
+        if (name === "reorsg-active") {
+          if (path === "active") return new Response("reorsg-static-" + activeVersion);
+          if (path === "static-update-journal") return Response.json(record);
+        }
+        if (path === "static_manifest.json") return new Response(manifest, {
+          headers:{"X-ReORSG-Manifest-SHA256": sha256(manifest)},
+        });
+        if (path.endsWith("/home.json")) return homeCache?.clone();
+        if (Object.hasOwn(bodies, path) && !path.endsWith("/home.json")) return new Response(bodies[path]);
+      },
+      put: async (url, value) => {
+        if (url.pathname.endsWith("/home.json")) homeCache = value.clone();
+        else records.push([url.pathname, await value.json()]);
+      },
+    })},
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = (clientBuildId = "7") => prepareDistribution({
+    clientBuildId, validateCandidate: (...args) => validateStaticSources(core, ...args),
+  });
+  assert.equal((await start("8")).diagnostic, "client_build_id_mismatch");
+  assert.equal((await start()).diagnostic, "size_mismatch");
+  assert.equal(records.length, 0);
+  opfsConfig = bodies["runtime_config.json"];
+  const verifiedSources = new Map(Object.entries(bodies).map(([path, body]) => [path, Buffer.from(body)]));
+  const index = "assets/scene/scene_index.json";
+  verifiedSources.delete(index);
+  assert.equal((await validateStaticSources(core, verifiedSources)).kind, "missing");
+  verifiedSources.set(index, Buffer.from('{"scenes":{}}'));
+  const invalidIndex = await validateStaticSources(core, verifiedSources);
+  assert.equal(invalidIndex.kind, "invalid_published_data");
+  assert.equal(invalidIndex.path, index);
+  const indexBody = String(bodies[index]);
+  verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)(\d+)/g, "$1$2.0")));
+  assert.equal((await validateStaticSources(core, verifiedSources)).ok, true);
+  verifiedSources.set(index, Buffer.from(indexBody.replace(/("scene_id"\s*:\s*)\d+/, (_, key) => key + "0")));
+  assert.equal((await validateStaticSources(core, verifiedSources)).diagnostic, "invalid SceneID");
+  const ready = await start();
+  assert.equal(ready.ok, true);
+  assert.ok(recoveryLocks.includes("reorsg-static-activation"));
+  assert.equal((await ready.value.readScene("title")).ok, true);
+  assert.equal((await ready.value.readScene("home")).diagnostic, "missing_cached_file");
+  assert.deepEqual(records, [["/static-update-journal", {...record, stage:"committed"}]]);
+  const validate = (bytes, name) => JSON.parse(core.validate_scene(new TextDecoder().decode(bytes), name));
+  const repair = () => ready.value.repairScene("home", validate);
+  activeVersion = "a".repeat(64);
+  assert.equal((await repair()).ok, false);
+  assert.equal(homeFile, undefined);
+  activeVersion = version;
+  homeDownload = bodies["assets/scene/home.json"].replace('"home"', '"swap"');
+  assert.equal((await repair()).diagnostic, "hash_mismatch");
+  assert.equal(homeFile, undefined);
+  homeDownload = bodies["assets/scene/home.json"];
+  assert.equal((await repair()).ok, true);
+  assert.equal(storageRecords.get("asset_writer_state:owner").tickets[0].state,"drained");
+  assert.equal((await ready.value.readScene("home")).ok, true);
+  homeCache = undefined;
+  const restarted = await start();
+  homeDownload = bodies["assets/scene/home.json"];
+  const invalid = await restarted.value.repairScene("home", () => ({ok: false, error: "invalid_scene"}));
+  assert.equal(invalid.kind, "invalid_published_data");
+  assert.equal((await restarted.value.readScene("home")).diagnostic, "invalid_scene");
+  homeDownload = undefined;
+  assert.equal(await restarted.value.repairScene("home", validate), invalid);
+  assert.equal((await restarted.value.readScene("title")).ok, true);
+});
+
+test("fixed Build Scene repair requires the durable Active reference and requests its pinned URL", async t => {
+  const globals = ["location", "navigator", "fetch", "caches", "reorsgClientBuildState"];
+  const original = globals.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const previousBuild = selectedClientBuild();
+  t.after(() => {
+    selectClientBuild(previousBuild);
+    for (const [name, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else delete globalThis[name];
+    }
+  });
+  const baseUrl = new URL("https://client.test/game/");
+  const build = {id:7, manifestHash:"a".repeat(64), cacheName:"active-build"};
+  let persisted = {active:build};
+  Object.defineProperty(globalThis, "reorsgClientBuildState", {configurable:true, value:async () => persisted});
+  const path = "assets/scene/home.json";
+  Object.defineProperty(globalThis, "location", {configurable:true,
+    value:new URL("builds/7/index.html", baseUrl)});
+  Object.defineProperty(globalThis, "navigator", {configurable:true,
+    value:{locks:{request:(_name, _options, work) => work({})}}});
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async name => {
+    assert.equal(name, build.cacheName, "Fixed startup must not read the obsolete Active pointer");
+    return {match:async () => undefined};
+  }}});
+  const startup = await prepareDistribution({activeBuild:build, clientBuildId:String(build.id)});
+  assert.equal(startup.diagnostic,"missing_cached_file");
+  let fetched;
+  let sceneResponse = () => new Response(null, {status:404});
+  Object.defineProperty(globalThis, "fetch", {configurable:true,
+    value:async (url, options) => {
+      fetched = {url, revision:options.headers["X-ReORSG-Update-Revision"]};
+      return sceneResponse();
+    }});
+  selectClientBuild(build);
+  const distribution = createDistributionScenes({cache:{}, baseUrl, activeBuild:build,
+    manifest:{version:build.manifestHash, files:[{path, kind:"scene_json", size_bytes:256},
+      {path:"assets/scene/scene_downloading.json", kind:"scene_json", size_bytes:256}]}});
+  assert.deepEqual([...distribution.scenePaths], [path]);
+  assert.equal((await distribution.repairScene("scene_downloading", () => assert.fail("Use Build recovery"))).ok, false);
+  assert.equal(fetched, undefined);
+  const repaired = await distribution.repairScene("home", () => assert.fail("Missing Scene bytes cannot be validated"));
+  assert.equal(repaired.kind, "missing");
+  assert.deepEqual(fetched, {url:new URL(`builds/7/${path}`, baseUrl).href, revision:build.manifestHash});
+  sceneResponse = () => new Response("x".repeat(257));
+  const oversized = await distribution.repairScene("home", () => assert.fail("Oversized Scene must not be decoded"));
+  assert.equal(oversized.kind, "corrupt");
+  assert.equal(oversized.path, path);
+  assert.equal(oversized.diagnostic, "size_mismatch");
+  assert.deepEqual(oversized.logContext, {stage:"fetch_scene", expected_size:256, actual_size:257, http_status:200});
+  fetched = undefined;
+  persisted = {active:{...build, id:8}};
+  assert.equal((await distribution.repairScene("home", () => assert.fail("Stale Build"))).ok, false);
+  persisted = {active:build, pending:{}};
+  assert.equal((await distribution.repairScene("home", () => assert.fail("Pending update"))).ok, false);
+  assert.equal(fetched, undefined);
+});
+
+test("initial distribution resumes only digest-matching staged files", async t => {
+  const hash = text => createHash("sha256").update(text).digest("hex");
+  const files = ["a.js", "b.js"].map(path => ({
+    path, size_bytes:path.length, sha256:hash(path),
+  }));
+  const manifest = JSON.stringify({schema_version:2, client_build_id:7,
+    files:files.map(entry => ({...entry, path:"./" + entry.path, required_for:"client"}))});
+  const updatedFiles = new Map([
+    ["./game_assets_manifest.json", JSON.stringify({schema_version:1, files:[{
+      path:"./assets/example.bin", kind:"repository_data", size_bytes:1, sha256:hash("x"),
+    }]})],
+    ["./game_assets_source.json", JSON.stringify({schema_version:2, commit_sha:"a".repeat(40), release_tag:null})],
+  ]);
+  const updatedManifest = JSON.stringify({schema_version:2,client_build_id:8,
+    files:[...updatedFiles].map(([path,body]) => ({path,size_bytes:body.length,sha256:hash(body),required_for:"client"}))});
+  let servedManifest = manifest;
+  const stores = new Map();
+  const requests = [];
+  let lastId;
+  let completeDownload = false;
+  const db = {close() {}, transaction() {
+    const tx = {objectStore: () => ({
+      get() {
+        const request = {};
+        queueMicrotask(() => {
+          request.result = lastId;
+          request.onsuccess();
+          tx.oncomplete();
+        });
+        return request;
+      },
+      put: value => { lastId = value; },
+    })};
+    return tx;
+  }};
+  const globals = {
+    location:new URL("https://client.invalid/"),
+    navigator:{locks:{request:async (_name, _opts, callback) => callback({})}},
+    indexedDB:{open() {
+      const request = {result:db};
+      queueMicrotask(() => request.onsuccess());
+      return request;
+    }},
+    caches:{open:async name => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const entries = stores.get(name);
+      return {
+        match:async url => entries.get(String(url))?.clone(),
+        put:async (url, response) => entries.set(String(url), response.clone()),
+      };
+    }},
+    fetch:async path => {
+      requests.push(path);
+      if (path === "./b.js" && !completeDownload) throw new Error("interrupted fixture");
+      return new Response(path === "./static_manifest.json" ? servedManifest : updatedFiles.get(path) ?? path.slice(2));
+    },
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, {value, configurable:true});
+    t.after(() => {
+      if (previous) Object.defineProperty(globalThis, name, previous);
+      else delete globalThis[name];
+    });
+  }
+  const start = () => prepareDistribution({clientBuildId:"7", validateCandidate: () => assert.fail("incomplete input")});
+  assert.equal((await checkDistributionRevision({id:7, manifestHash:hash(manifest)})).ok, false);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json"]);
+  const sourcePath = "./game_assets_source.json";
+  servedManifest = manifest;
+  assert.equal(stores.size,0);
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./a.js", "./b.js"]);
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./b.js"]);
+  stores.get("reorsg-staging-" + hash(manifest)).set("https://client.invalid/a.js", new Response("x.js"));
+  assert.equal((await start()).path, "b.js");
+  assert.deepEqual(requests, ["./static_manifest.json", "./a.js", "./b.js"]);
+  assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+  assert.equal(lastId, 3);
+  completeDownload = true;
+  const invalid = {ok: false, kind: "invalid_published_data", path: "b.js"};
+  const validateCandidate = () => invalid;
+  const check = () => prepareDistribution({clientBuildId: "7", networkOnly: true, validateCandidate});
+  requests.length = 0;
+  assert.equal(await check(), invalid);
+  assert.deepEqual(requests.splice(0), ["./static_manifest.json", "./a.js", "./b.js"]);
+  assert.equal(await check(), invalid);
+  assert.deepEqual(requests, ["./static_manifest.json"]);
+  assert.equal(stores.get("reorsg-active").has("https://client.invalid/active"), false);
+  const activeUrl = "https://client.invalid/active";
+  const startingCache = "reorsg-static-" + hash(manifest);
+  stores.get("reorsg-active").set(activeUrl,new Response(startingCache));
+  const checkStage = () => prepareDistribution({networkOnly:true,expectedRevision:hash(updatedManifest),
+    validateCandidate: files => {
+      assert.equal(files.size,updatedFiles.size);
+      return {ok:true};
+    }});
+  requests.length = 0;
+  assert.equal((await checkStage()).ok,false);
+  assert.deepEqual(requests.splice(0),["./static_manifest.json"]);
+  servedManifest = updatedManifest;
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8,sharedAssets:[]});
+  assert.deepEqual(requests.splice(0),["./static_manifest.json","./game_assets_manifest.json",sourcePath]);
+  assert.equal(await stores.get("reorsg-active").get(activeUrl).clone().text(),startingCache);
+  assert.deepEqual((await checkStage()).value,{version:hash(updatedManifest),clientBuildId:8,sharedAssets:[]});
+  assert.deepEqual(requests,["./static_manifest.json"]);
+});
+
+test("fixed first install adopts verified startup files with unavailable Scene and Gacha data", async () => {
+  const source = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.test/game/";
+  const titlePath = "./assets/scene/title.json";
+  const homePath = "./assets/scene/home.json";
+  const progressPath = "./assets/scene/scene_downloading.json";
+  const indexPath = "./assets/scene/scene_index.json";
+  const title = '{"scene":"title"}';
+  const shell = [["./index.html","html"], ["./build-state.js","javascript"],
+    ["./data/bootstrap-quest-recovery.js","javascript"],
+    ["./pkg/reorsg_client.js","javascript"], ["./pkg/reorsg_client_bg.wasm","wasm"]];
+  const version = "bootstrap-adoption-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const makeManifest = startup => JSON.stringify({schema_version:3, client_version:version, client_build_id:id, supported_dictionary_schema_versions:[1],
+    files:[...startup, [titlePath,"scene_json"], [progressPath,"scene_json"], [indexPath,"scene_index"],
+      [homePath,"scene_json"], ["./assets/quest/1.json","quest_json"],
+      ["./assets/gacha/gacha_rare_0.json","gacha_json"]].map(([path, kind]) => ({
+      path, kind, size_bytes:title.length, sha256:createHash("sha256").update(title).digest("hex"),
+    }))});
+  let manifest = makeManifest(shell.slice(0, -1));
+  const files = new Map();
+  let afterCacheWrite;
+  const cache = {put:async (url, response) => { files.set(String(url), response); afterCacheWrite?.(); },
+    match:async url => files.get(String(url))?.clone()};
+  const handlers = new Map();
+  let state = {committed:{}};
+  let abortFetch = true;
+  let enteredFetch;
+  const fetching = new Promise(resolve => { enteredFetch = resolve; });
+  const startWorker = () => runInNewContext(source, {
+    self:{location:new URL("sw.js", scope), registration:{scope},
+      reorsgClientBuildState:async update => { state = update?.(state) ?? state; return state; },
+      addEventListener:(type, handler) => handlers.set(type, handler)},
+    URL, Response, TextDecoder, TextEncoder, Uint8Array, AbortController, crypto:webcrypto,
+    caches:{open:async () => cache},
+    fetch:async (_url, {signal}) => {
+      if (!abortFetch) return new Response(manifest);
+      enteredFetch();
+      signal.throwIfAborted();
+      return new Promise((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(signal.reason), {once:true}));
+    },
+  });
+  startWorker();
+  const message = async data => {
+    let reply, completion;
+    handlers.get("message")({source:{id:"bootstrap"},data,
+      ports:[{postMessage:result => { reply = result; }}], waitUntil:task => { completion = task; }});
+    await completion;
+    return reply;
+  };
+  let cancelled, cancelledTask;
+  const port = {postMessage:result => { cancelled = result; }};
+  handlers.get("message")({source:{id:"bootstrap"}, data:{type:"bootstrap-prepare",protocol:1}, ports:[port],
+    waitUntil:task => { cancelledTask = task; }});
+  await fetching;
+  port.onmessage({data:{type:"abort"}});
+  await cancelledTask;
+  assert.equal(cancelled.reason,"AbortError");
+  assert.equal(files.size,0);
+  abortFetch = false;
+  afterCacheWrite = () => port.onmessage({data:{type:"abort"}});
+  handlers.get("message")({source:{id:"bootstrap"}, data:{type:"bootstrap-prepare",protocol:1}, ports:[port],
+    waitUntil:task => { cancelledTask = task; }});
+  await cancelledTask;
+  afterCacheWrite = undefined;
+  assert.equal(cancelled.reason,"AbortError");
+  assert.equal(state.initialStage.phase,"selecting");
+  let prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.ok,true);
+  const candidate = {id,
+    dictionary:{manifest_sha256:"b".repeat(64), dictionary_schema_version:1, generation_id:1},
+    active_revision:1, gameAssetsHash:"c".repeat(64)};
+  const adopt = () => message({type:"client-build-adopt-fixed", candidate:{...candidate,
+    manifestHash:prepared.hash,cacheName:"reorsg-build-candidate-" + prepared.hash}, deadline:Date.now() + 10000});
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  await cache.put(new URL(titlePath, scope), new Response(title));
+  for (const [path] of shell) await cache.put(new URL(path, scope), new Response(title));
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  assert.equal(state.active,undefined);
+  const savedHash = prepared.hash;
+  manifest = makeManifest(shell);
+  startWorker();
+  prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.hash,savedHash);
+  // Use an independent initial install to verify adoption of the complete fixture.
+  state = {committed:{}};
+  prepared = await message({type:"bootstrap-prepare", protocol:1});
+  assert.equal(prepared.ok,true);
+  await cache.put(new URL(homePath, scope), new Response("corrupt"));
+  assert.equal((await adopt()).reason,"invalid_candidate_cache");
+  files.delete(new URL(homePath, scope).href);
+  assert.equal((await adopt()).ok,false);
+  state.initialStage.dictionary = {hash:candidate.dictionary.manifest_sha256,
+    generation_id:candidate.dictionary.generation_id};
+  await cache.put(new URL(indexPath, scope), new Response(title));
+  const missingProgress = await adopt();
+  assert.equal(missingProgress.reason,"invalid_candidate_cache");
+  assert.equal(missingProgress.path,progressPath);
+  assert.equal(missingProgress.logContext.diagnostic,"missing_or_invalid_cached_file");
+  assert.equal(state.active,undefined);
+  await cache.put(new URL(progressPath, scope), new Response(title));
+  assert.equal((await adopt()).ok,true);
+  assert.equal(state.active.id,id);
+  assert.equal(state.initialStage,null);
+});
+
+test("a missing Gacha table in an active fixed Build does not fail static startup", async () => {
+  const path = "assets/gacha/gacha_rare_0.json";
+  const unavailable = new Map();
+  const source = {
+    files:[{path,kind:"gacha_json",size_bytes:12}],
+    baseUrl:new URL("https://client.test/"),
+    cache:{match:async () => undefined},
+    reuseActive:true, fixedBuild:true, scenePaths:new Set(), unavailable, onProgress(){},
+  };
+  const collected = await collectDistributionFiles(source);
+  assert.equal(collected.ok,true);
+  assert.equal(collected.value.has(path),false);
+  assert.equal(unavailable.get(path).kind,"missing");
+  const strict = await collectDistributionFiles({...source, fixedBuild:false, unavailable:new Map()});
+  assert.equal(strict.ok,false);
+});
+
+test("initial distribution requests the index and progress Scene before other Scenes", async () => {
+  const paths = ["assets/scene/title.json", "assets/scene/home.json",
+    "assets/scene/scene_downloading.json", "assets/scene/scene_index.json"];
+  const requested = [];
+  const source = {
+    files:paths.map(path => ({path, kind:"scene_json", required_for:"optional", size_bytes:0})),
+    baseUrl:new URL("https://client.test/"),
+    cache:{match:async url => { requested.push(url.pathname.slice(1)); }},
+    reuseActive:true, scenePaths:new Set(), unavailable:new Map(), onProgress(){},
+  };
+  assert.equal((await collectDistributionFiles({...source, initial:true})).ok,true);
+  assert.deepEqual(requested, [paths[3], paths[2], paths[0], paths[1]]);
+  requested.length = 0;
+  assert.equal((await collectDistributionFiles(source)).ok,true);
+  assert.deepEqual(requested, paths);
+  const controller = new AbortController();
+  const progress = [];
+  const unavailable = new Map();
+  await assert.rejects(collectDistributionFiles({...source, unavailable, signal:controller.signal,
+    cache:{match:async () => { controller.abort(); }},
+    onProgress:(_task, completed) => progress.push(completed),
+  }), {name:"AbortError"});
+  assert.deepEqual(progress,[0]);
+  assert.equal(unavailable.size,0);
+});
+
+test("an unparseable initial progress index leaves the HTML progress available", async () => {
+  const canvas = {hidden:true, getContext:() => assert.fail("Unverified progress must not render")};
+  const failed = await displayInitialProgressScene(core, {
+    canvas, indexBytes:new TextEncoder().encode("{"), version:"candidate", onError() {},
+  });
+  assert.equal(failed.ok,false);
+  assert.equal(canvas.hidden,true);
+  const controller = new AbortController();
+  controller.abort();
+  const cancelled = await displayInitialProgressScene(core, {
+    canvas, index:{scenes:[]}, version:"candidate", onError() {}, signal:controller.signal,
+  });
+  assert.equal(cancelled.ok,false);
+  assert.equal(canvas.hidden,true);
+  const diagnostics = [];
+  const cleanupFailed = await displayInitialProgressScene(core, {
+    canvas:{set hidden(_value) { throw new Error("preview cleanup failed"); }},
+    indexBytes:new TextEncoder().encode("{"), version:"candidate",
+    onError:(detail, code) => diagnostics.push([detail, code]),
+  });
+  assert.equal(cleanupFailed.exception.name, "SyntaxError");
+  assert.deepEqual(diagnostics, [["preview cleanup failed", "INITIAL_PROGRESS_SCENE_CLOSE_FAILED"]]);
+});
+
+test("material import progress displays separate read and placement counts", () => {
+  const elements = new Map();
+  const panel = {querySelector(id) {
+    if (!elements.has(id)) elements.set(id, {removeAttribute(name) { delete this[name]; }});
+    return elements.get(id);
+  }};
+  const progress = createImportProgress(panel, {}, new AbortController().signal);
+  progress.setTotal(null);
+  assert.equal(elements.get("#recovery-import-read").value, undefined);
+  assert.equal(elements.get("#recovery-import-placed").value, undefined);
+  progress.setTotal(3);
+  progress.setCompleted(2, 1);
+  assert.equal(elements.get("#recovery-import-read-count").textContent, "2 / 3（66%）");
+  assert.equal(elements.get("#recovery-import-placed-count").textContent, "1 / 3（33%）");
+});
+
+test("material import results distinguish queued payloads from successful placements", () => {
+  const source = {path:"fixture.png"};
+  const staged = describeStagedImport(source, {state:"ready"});
+  assert.match(importSummary([staged], 2, undefined, {previouslyProcessed:1, previouslyWaiting:1}),
+    /^取り込み済み・配置待ち\n.*配置待ち 2件.*未処理 0件/);
+  const placed = ["overwritten", "identical"].map(result => describeDirectImport(source, {result}));
+  assert.match(importSummary(placed, 2), /^配置完了\n.*上書き 1件.*同一内容 1件/);
+  assert.match(importSummary(placed, 2, undefined, {previousIssues:true}), /^確認が必要な項目があります/);
+  assert.deepEqual(describeImportInterruption(new DOMException("Aborted", "AbortError"), true, 2, 2),
+    {blockedRecovery:false, stopped:importPausedMessage});
+  const blocked = describeImportInterruption({
+    supportCode:"ASSET_IMPORT_RECOVERY_REQUIRED", reason:"writer_stop_unconfirmed",
+  }, true, 2, 2);
+  assert.equal(blocked.blockedRecovery, true);
+  assert.match(blocked.stopped, /終了を確認できません/);
+});
+
+test("material import result filtering resets pagination and handles empty categories", t => {
+  const nodes = new Map();
+  const node = id => {
+    if (!nodes.has(id)) nodes.set(id, {addEventListener(event, handle) { this[event] = handle; }});
+    return nodes.get(id);
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {configurable:true, value:{querySelector:node}});
+  t.after(() => previous ? Object.defineProperty(globalThis, "document", previous) : delete globalThis.document);
+  const screen = createAssetImportScreen({importMove:node("move")});
+  screen.installActions({importCancel:node("cancel")});
+  const entries = Array.from({length:26}, (_, i) =>
+    ({kind:i === 0 ? "失敗" : "新規", path:`${i}.png`, description:"fixture"}));
+  screen.showResults(entries, {});
+  const text = node("#recovery-import-detail-list");
+  node("#recovery-import-next").click();
+  assert.equal(text.textContent, "25.png：fixture");
+  const filter = node("#recovery-import-filter");
+  filter.value = "失敗";
+  filter.change();
+  assert.equal(text.textContent, "0.png：fixture");
+  assert.equal(node("#recovery-import-prev").disabled, true);
+  assert.equal(node("#recovery-import-next").disabled, true);
+  filter.value = "保留";
+  filter.change();
+  assert.equal(text.textContent, "該当する項目がありません。");
+});
+
+test("large material candidate scans yield to cancellation and keep exact counts", async () => {
+  for (const total of [10_000, 40_000]) {
+    const files = Array.from({length:total}, (_, index) => ({
+      name:`${index}.${index % 2 ? "png" : "txt"}`, size:32,
+      useFile() { assert.fail("Candidate enumeration must not read payloads"); },
+    }));
+    const controller = new AbortController();
+    let cancelledCount = 0;
+    setTimeout(() => controller.abort(), 0);
+    await assert.rejects(selectImportCandidates(files, () => { cancelledCount++; }, controller.signal),
+      {name:"AbortError"});
+    assert.ok(cancelledCount > 0 && cancelledCount < total / 2);
+    let excluded = 0;
+    const selected = await selectImportCandidates(files, () => { excluded++; });
+    assert.equal(selected.length, total / 2);
+    assert.equal(excluded, total / 2);
+  }
+});
+
+test("initial import checks dictionary destinations from metadata before opening candidate payloads", async () => {
+  const candidates = ["unrelated", "duplicate name", "direct", "another", "shared"].map(name => ({
+    name, useFile:() => assert.fail("Priority discovery must not read a payload"),
+  }));
+  const destinations = new Map([["duplicate name", ["first.png", "progress.png"]], ["direct", ["progress.png"]],
+    ["shared", ["first.png"]]]);
+  const phases = [];
+  await runPlannedImportPhases(candidates, {needed:new Set(["progress.png"]),
+    candidatePaths:source => destinations.get(source.name) ?? [],
+    run(sources, priority) { phases.push([priority, sources.map(source => source.name)]); return true; },
+    afterPriority() {},
+  });
+  assert.deepEqual(phases, [[true, ["duplicate name", "direct", "shared"]], [false, ["unrelated", "another"]]]);
+  const controller = new AbortController();
+  const checked = [];
+  await assert.rejects(runPlannedImportPhases(candidates, {
+    needed:new Set(["progress.png"]), signal:controller.signal,
+    async candidatePaths(source) {
+      checked.push(source.name);
+      controller.abort();
+      return [];
+    },
+    run() { assert.fail("Cancelled discovery must not place assets"); },
+    afterPriority() { assert.fail("Cancelled discovery must not open a preview"); },
+  }), {name:"AbortError"});
+  assert.deepEqual(checked, ["unrelated"]);
+});
+
+test("initial import commits priority destinations before displaying progress and placing the remaining assets", async () => {
+  const events = [];
+  const make = name => ({name, useFile:work => work({name})});
+  let attempts = 0;
+  await runPlannedImportPhases([make("later.png"), make("progress.png"), make("atlas.png")], {
+    needed:new Set(["progress.png"]), candidatePaths:source => [source.name],
+    afterPriority() {
+      if (attempts++ === 0) {
+        events.push("discover atlas");
+        return new Set(["atlas.png"]);
+      }
+      events.push("progress Scene");
+    },
+    run(sources) {
+      const planned = sources.map(source => {
+        events.push("plan " + source.name);
+        return {source, result:{paths:[source.name], hash:"verified"}};
+      });
+      return savePlannedImports(planned, {
+        skipped:new Set(), job:{controller:new AbortController()},
+        importFile:async ({file}) => ({ok:true,value:{status:"dictionary_matched",file}}),
+        onCandidateStart() {},
+        onCandidateResult(source, result) {
+          assert.equal(result.ok,true);
+          events.push("place " + source.name);
+          return true;
+        },
+      });
+    },
+  });
+  assert.deepEqual(events, ["plan progress.png","place progress.png","discover atlas","plan atlas.png","place atlas.png",
+    "progress Scene","plan later.png","place later.png"]);
+});
+
+test("Bootstrap restores a fixed Build shell from verified OPFS without network access", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.invalid/play/";
+  const page = "<main>local client</main>";
+  const script = "export {};";
+  const sha = value => createHash("sha256").update(value).digest("hex");
+  const shell = [["index.html", "html", page], ["app.js", "javascript", script],
+    ["data/bootstrap-quest-recovery.js", "javascript", script],
+    ["build-state.js", "javascript", script], ["pkg/reorsg_client.js", "javascript", script],
+    ["pkg/reorsg_client_bg.wasm", "wasm", "test wasm"]];
+  const files = shell.map(([path, kind, body]) =>
+    ({path:"./" + path, kind, size_bytes:Buffer.byteLength(body), sha256:sha(body)}));
+  const manifest = JSON.stringify({schema_version:3, client_build_id:7, files});
+  const active = {id:7, manifestHash:sha(manifest), cacheName:"reorsg-build-candidate-" + sha(manifest)};
+  const stored = new Map([["static_manifest.json", manifest], ...shell.map(([path, , body]) => [path, body])]);
+  const cacheFiles = new Map();
+  const handlers = new Map();
+  function directory(parts = []) {
+    return {
+      async getDirectoryHandle(part) { return directory([...parts, part]); },
+      async getFileHandle(name) {
+        assert.deepEqual(parts.slice(0, 3), ["game", "versions", "7"]);
+        const path = [...parts.slice(3), name].join("/");
+        return {getFile:async () => new Blob([stored.get(path)])};
+      },
+    };
+  }
+  runInNewContext(worker, {
+    self:{location:new URL("sw.js", scope), registration:{scope}, reorsgClientBuildState:async () => ({active}),
+      navigator:{storage:{getDirectory:async () => directory()}},
+      addEventListener:(name, handler) => handlers.set(name, handler)},
+    indexedDB:{}, URL, Request, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    caches:{open:async () => ({
+      match:async url => cacheFiles.get(String(url))?.clone(),
+      put:async (url, response) => cacheFiles.set(String(url), response),
+    })},
+    fetch:async () => assert.fail("verified local copies must not require network access"),
+  });
+  const boot = () => new Promise(resolve => handlers.get("message")({
+    data:{type:"bootstrap-state", protocol:1}, ports:[{postMessage:resolve}], waitUntil(){},
+  }));
+  const request = file => new Promise(resolve => handlers.get("fetch")({
+    request:new Request(new URL("builds/7/" + file, scope)), respondWith:resolve,
+  }));
+  assert.equal((await boot()).fixedBuildId, 7);
+  assert.equal(await (await request("index.html")).text(), page);
+  cacheFiles.set(scope + "app.js", new Response("corrupt"));
+  const restored = await request("app.js");
+  assert.equal(restored.headers.get("content-type"), "text/javascript");
+  assert.equal(await restored.text(), script);
+  cacheFiles.delete(scope + "app.js");
+  stored.set("app.js", "corrupt");
+  assert.equal((await request("app.js")).type, "error");
+  const unavailable = await boot();
+  assert.equal(unavailable.ready, false);
+  assert.equal(unavailable.hasActive, true);
+  assert.equal(unavailable.fixedBuildId, null);
+  stored.set("app.js", script);
+  const incomplete = JSON.stringify({schema_version:3, client_build_id:7,
+    files:files.filter(entry => entry.kind !== "wasm")});
+  stored.set("static_manifest.json", incomplete);
+  active.manifestHash = sha(incomplete);
+  assert.equal((await boot()).ready,false);
+});
+
+test("Bootstrap checks a pinned replacement only when the active Build is no longer distributed", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const scope = "https://client.invalid/play/";
+  const oldVersion = "bootstrap-old";
+  const oldId = createHash("sha256").update(oldVersion).digest().readUIntBE(0, 6);
+  const old = JSON.stringify({schema_version:3,client_version:oldVersion,client_build_id:oldId,files:[]});
+  const latestVersion = "bootstrap-latest";
+  const latestId = createHash("sha256").update(latestVersion).digest().readUIntBE(0, 6);
+  const latest = JSON.stringify({schema_version:3,client_version:latestVersion,client_build_id:latestId,files:[]});
+  let published = latest;
+  const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+  const active = {id:oldId,manifestHash:sha256(old)};
+  const requests = [];
+  const cached = [];
+  let state = {active};
+  let oldStatus = 410;
+  let oldBody = old;
+  let latestFixed = latest;
+  let latestFixedStatus = 200;
+  const handlers = new Map();
+  runInNewContext(worker,{
+    self:{location:new URL("sw.js",scope),registration:{scope},
+      reorsgClientBuildState:async () => state,
+      addEventListener:(type,handler) => handlers.set(type,handler)},
+    URL,Response,TextDecoder,TextEncoder,Uint8Array,crypto:webcrypto,
+    caches:{open:async name => ({async put(url,response) { cached.push([name,url,await response.text()]); }})},
+    fetch:async url => {
+      const path = String(url).slice(scope.length);
+      requests.push(path);
+      if (path === `builds/${oldId}/static_manifest.json`) return new Response(oldBody,{status:oldStatus});
+      if (path === "static_manifest.json") return new Response(published);
+      if (path === `builds/${latestId}/static_manifest.json`) return new Response(latestFixed,{status:latestFixedStatus});
+      assert.fail(path);
+    },
+  });
+  const prepare = async (type = "bootstrap-repair-prepare") => {
+    let reply, completion;
+    handlers.get("message")({
+      source:{id:"bootstrap"},data:{type,protocol:1},
+      ports:[{postMessage:result => { reply = result; }}],
+      waitUntil:task => { completion = task; },
+    });
+    await completion;
+    return {...reply};
+  };
+  assert.deepEqual(await prepare(),{ok:true,id:latestId,hash:sha256(latest),replacing:true,
+    previousId:oldId,previousHash:sha256(old)});
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`,"static_manifest.json",`builds/${latestId}/static_manifest.json`]);
+  assert.equal(cached[0][2],latest);
+  assert.deepEqual(state,{active});
+  latestFixed = latest + "\n";
+  const inconsistent = await prepare();
+  assert.equal(inconsistent.reason,"fixed_build_manifest_conflict");
+  assert.equal(inconsistent.path,`builds/${latestId}/static_manifest.json`);
+  assert.equal(inconsistent.logContext.expected_sha256,sha256(latest));
+  assert.equal(inconsistent.logContext.actual_sha256,sha256(latestFixed));
+  latestFixedStatus = 503;
+  const fixedRequest = await prepare();
+  assert.equal(fixedRequest.reason,"fixed_build_manifest_request_failed");
+  assert.equal(fixedRequest.path,`builds/${latestId}/static_manifest.json`);
+  assert.equal(fixedRequest.httpStatus,503);
+  latestFixedStatus = 200;
+  latestFixed = new Uint8Array(8_000_001);
+  const oversized = await prepare();
+  assert.equal(oversized.reason,"json_size_limit_exceeded");
+  assert.equal(oversized.path,`builds/${latestId}/static_manifest.json`);
+  assert.equal(oversized.logContext.expected_size,8_000_000);
+  assert.equal(oversized.logContext.actual_size,8_000_001);
+  published = "{";
+  requests.length = 0;
+  const malformed = await prepare("bootstrap-replacement-prepare");
+  assert.equal(malformed.reason,"invalid_json");
+  assert.equal(malformed.path,"static_manifest.json");
+  assert.equal(malformed.logContext.actual_size,1);
+  published = JSON.stringify({schema_version:2,client_build_id:8,files:[]});
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"invalid_static_manifest_identity");
+  published = JSON.stringify({schema_version:3,client_build_id:2 ** 48,files:[]});
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"invalid_static_manifest_identity");
+  published = JSON.stringify({...JSON.parse(latest),client_build_id:oldId});
+  const wrongVersion = await prepare("bootstrap-replacement-prepare");
+  assert.equal(wrongVersion.reason,"client_build_id_mismatch");
+  assert.equal(wrongVersion.logContext.expected_build_id,latestId);
+  assert.equal(wrongVersion.logContext.actual_build_id,oldId);
+  assert.deepEqual(requests,Array(4).fill("static_manifest.json"));
+  published = latest;
+  requests.length = 0;
+  oldStatus = 200;
+  oldBody = old + " ";
+  const conflicted = await prepare();
+  assert.equal(conflicted.reason,"fixed_build_manifest_conflict");
+  assert.equal(conflicted.path,`builds/${oldId}/static_manifest.json`);
+  assert.equal(conflicted.logContext.expected_sha256,sha256(old));
+  assert.equal(conflicted.logContext.actual_sha256,sha256(oldBody));
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`]);
+  oldStatus = 503;
+  const unavailable = await prepare();
+  assert.equal(unavailable.reason,"fixed_build_manifest_request_failed");
+  assert.equal(unavailable.httpStatus,503);
+  assert.deepEqual(requests.splice(0),[`builds/${oldId}/static_manifest.json`]);
+  oldStatus = 200;
+  oldBody = old;
+  assert.deepEqual(await prepare(),{ok:true,id:oldId,hash:sha256(old)});
+  requests.length = 0;
+  latestFixed = latest;
+  assert.equal((await prepare("bootstrap-replacement-prepare")).replacing,true);
+  assert.deepEqual(requests,["static_manifest.json",`builds/${latestId}/static_manifest.json`]);
+  published = old;
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"fixed_build_unavailable");
+  published = oldBody = old + " ";
+  assert.equal((await prepare("bootstrap-replacement-prepare")).reason,"fixed_build_manifest_conflict");
+  assert.deepEqual(state,{active});
+  state = {active,pending:{id:"trial"}};
+  assert.equal((await prepare()).reason,"initial_install_unavailable");
+});
+
+test("Service Worker refuses a missing Active file without disabling explicit recovery", async () => {
+  const worker = await readFile(new URL("../web/sw.js", import.meta.url), "utf8");
+  const location = new URL("https://client.invalid/sw.js");
+  const handlers = new Map();
+  const html = "<main>Recovery fixture</main>";
+  const wasm = "boot module";
+  const rawManifest = JSON.stringify({schema_version:2, client_build_id:7, files:[
+    ["./index.html",html],["./pkg/game.wasm",wasm],
+  ].map(([path,body]) => ({path, required_for:"client", size_bytes:Buffer.byteLength(body),
+    sha256:createHash("sha256").update(body).digest("hex")}))});
+  const digest = createHash("sha256").update(rawManifest).digest("hex");
+  const activeName = "reorsg-static-" + digest;
+  let activePointer = activeName;
+  let cachedManifest = rawManifest;
+  let cachedWasm;
+  let replaceJournalDuringVerification = false;
+  let beforeCommitLock = () => {};
+  let activeWriteFails = false;
+  let commitLocked = false;
+  let windows = [{id:"current"}];
+  const journal = {
+    stage: "verified", operation_id: 2,
+    target_identity: {unit: "client", version: digest},
+    base_active_revision: null,
+    manifest_path: "static_manifest.json",
+    manifest_sha256: digest,
+  };
+  const network = [];
+  runInNewContext(worker, {
+    self: {location, clients:{matchAll:async () => windows},
+      addEventListener: (type, handler) => handlers.set(type, handler)},
+    URL, Response, TextDecoder, Uint8Array, crypto:webcrypto,
+    navigator:{locks:{async request(name, options, callback) {
+      assert.equal(name, "reorsg-static-activation");
+      assert.equal(options.mode, "exclusive");
+      beforeCommitLock();
+      commitLocked = true;
+      try { return await callback(); } finally { commitLocked = false; }
+    }}},
+    caches: {has:async name => name === activeName || name === "reorsg-active", open: async name => ({
+      match: async url => {
+        const path = String(url);
+        if (name === "reorsg-active" && path.endsWith("/active") && activePointer)
+          return new Response(activePointer);
+        if (name === "reorsg-active" && path.endsWith("/static-update-journal"))
+          return Response.json(journal);
+        if (name === activeName && path.endsWith("/static_manifest.json"))
+          return new Response(cachedManifest);
+        if (name === activeName && url.endsWith("/index.html"))
+          return new Response(html);
+        if (name === activeName && cachedWasm !== undefined && url.endsWith("/pkg/game.wasm")) {
+          if (replaceJournalDuringVerification) journal.operation_id++;
+          return new Response(cachedWasm);
+        }
+      },
+      put: async (url, response) => {
+        assert.equal(String(url), "https://client.invalid/active");
+        assert.equal(commitLocked, true);
+        if (activeWriteFails) throw new Error("synthetic Cache Storage write failure");
+        activePointer = await response.text();
+      },
+    })},
+    fetch: async (request, options) => {
+      if (request.headers.get("X-ReORSG-Redownload") === "1") {
+        assert.equal(options.cache, "no-store");
+        assert.equal(options.mode, "same-origin");
+        assert.equal(options.redirect, "error");
+      }
+      network.push(request.url);
+      return new Response("network");
+    },
+  });
+  const request = (path, options) => {
+    let response;
+    handlers.get("fetch")({
+      request: new Request(new URL(path, location), options),
+      respondWith: value => { response = value; },
+    });
+    return response;
+  };
+  assert.equal((await request("/pkg/game.wasm?v=1")).type, "error");
+  assert.deepEqual(network, []);
+  assert.equal(await (await request("/__local_assets/demo.png")).text(), "network");
+  const recovery = await request("/pkg/game.wasm", {headers: {"X-ReORSG-Redownload": "1"}});
+  assert.equal(await recovery.text(), "network");
+  assert.equal(network.length, 2);
+  cachedManifest = rawManifest + " ";
+  assert.equal(await (await request("/")).text(), "<main>Recovery fixture</main>");
+  assert.equal((await request("/static_manifest.json")).type, "error");
+  assert.equal((await request("/pkg/game.wasm")).type, "error");
+  assert.equal(network.length, 2);
+  activePointer = null;
+  assert.equal(await (await request("/pkg/game.wasm")).text(), "network");
+  assert.equal(network.length, 3);
+  cachedManifest = rawManifest;
+  const activate = async (operationId, options = {}) => {
+    let reply;
+    let pending;
+    handlers.get("message")({
+      data: {type: "activate", version: digest, operationId, deadline:Date.now() + 10000, ...options},
+      source:{id:"current"},
+      ports: [{postMessage: result => { reply = result.ok; }}],
+      waitUntil: task => { pending = task; },
+    });
+    await pending;
+    return reply;
+  };
+  assert.equal(await activate(1), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = "reorsg-static-" + "b".repeat(64);
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.base_active_revision = null;
+  journal.manifest_sha256 = "0".repeat(64);
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.manifest_sha256 = digest;
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  cachedWasm = "BOOT MODULE";
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  cachedWasm = wasm;
+  assert.equal(await activate(2,{deadline:undefined}), false);
+  assert.equal(await activate(2,{deadline:Date.now() - 1}), false);
+  assert.equal(activePointer, null);
+  activeWriteFails = true;
+  assert.equal(await activate(2,{deadline:Date.now() + 10000}), false);
+  assert.equal(activePointer, null);
+  activeWriteFails = false;
+  beforeCommitLock = () => { journal.stage = "staging"; };
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  journal.stage = "verified";
+  beforeCommitLock = () => {};
+  replaceJournalDuringVerification = true;
+  assert.equal(await activate(2), false);
+  assert.equal(activePointer, null);
+  replaceJournalDuringVerification = false;
+  journal.operation_id = 2;
+  journal.replacement = {created:[],replaced:[]};
+  assert.equal(await activate(2), false);
+  const replacement = {replacement:true,deadline:Date.now() + 10000};
+  windows = [{id:"current"},{id:"other"}];
+  assert.equal(await activate(2,replacement), false);
+  assert.equal(activePointer, null);
+  windows = [{id:"current"}];
+  beforeCommitLock = () => { journal.stage = "staging"; };
+  assert.equal(await activate(2,replacement), false);
+  assert.equal(activePointer, null);
+  beforeCommitLock = () => {};
+  journal.stage = "verified";
+  assert.equal(await activate(2,replacement), true);
+  assert.equal(activePointer, activeName);
+});
+
+test("runtime scene reads reject missing and modified entries in the active cache", async () => {
+  const source = '{"synthetic":true}';
+  const files = [{
+    path: "assets/scene/title.json",
+    size_bytes: Buffer.byteLength(source),
+    sha256: createHash("sha256").update(source).digest("hex"),
+  }];
+  let cached;
+  const cache = {match: async url => {
+    assert.equal(url.href, "https://client.invalid/assets/scene/title.json");
+    return cached;
+  }};
+  const read = (name = "title") => readVerifiedScene(cache, files, "https://client.invalid/", name);
+  assert.equal((await read("other")).diagnostic, "unlisted_scene");
+  assert.equal((await read()).diagnostic, "missing_file");
+  cached = new Response("{}");
+  assert.equal((await read()).diagnostic, "size_mismatch");
+  cached = new Response(source.replace("true", "null"));
+  assert.equal((await read()).diagnostic, "hash_mismatch");
+  cached = new Response(source);
+  assert.equal(new TextDecoder().decode((await read()).value), source);
+});
+
+test("Scene dictionaries use the published lowercase directory and allow empty output", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  const reads = [];
+  assets.readFile = async parts => { reads.push(parts); return new Blob(["{}"]); };
+  assert.equal((await assets.paths("ExportJson")).size, 0);
+  assert.deepEqual(reads, [["assets", "dict", "exportjson", "assets_dict.json"]]);
+  await assets.prepareDictionaries();
+  assert.deepEqual(reads.map(parts => parts[2]), ["exportjson", "png", "jpg", "hca", "usm", "plist", "exportjson"]);
+  assets.readFile = async parts => new Blob([parts[2] === "exportjson" ? "invalid" :
+    parts[2] === "png" ? '{"sample.png":{"path":"images/sample.png","paths":{}}}' : "{}"]);
+  await assert.rejects(assets.prepareDictionaries(), /素材辞書の内容が不正/);
+  assert.equal((await assets.paths("png")).size, 0);
+  assets.readFile = async parts => {
+    if (parts[1] === "dict") {
+      return new Blob([parts[2] === "png" ? '{"sample  image.png":{"path":"Images/Sample  Image.PNG","paths":{}}}' : "{}"]);
+    }
+    assert.deepEqual(parts, ["assets", "Images", "Sample  Image.PNG"]);
+    return new Blob(["fixture"]);
+  };
+  await assets.prepareDictionaries();
+  assert.equal(await (await assets.file("./assets/Images/sample  image.png")).text(), "fixture");
+  await assert.rejects(assets.file("./assets/images/sample  image.png"), /not allowed by dictionary/);
+  await assert.rejects(assets.file("./assets/Images/sample image.png"), /not allowed by dictionary/);
+});
+
+test("Voice lookup uses the same validated dictionary as permitted asset paths", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  let reads = 0;
+  const name = "vo_char_1001_013_hca.hca";
+  assets.readFile = async () => {
+    reads++;
+    return new Blob([JSON.stringify({[name]:{path:"voice/" + name, paths:{}}})]);
+  };
+  assets.audio = async ({file}) => file;
+  await assets.paths("hca");
+  assert.equal(await assets.voice(name), "./assets/voice/" + name);
+  await assert.rejects(assets.voice("voice/vo_char_1001_021_hca.hca"), {supportCode:"VOICE_REFERENCE_MISSING"});
+  assert.equal(reads, 1);
+});
+
+test("a pending dictionary read cannot restore data after invalidation", async () => {
+  const assets = new SceneAssets({localAssetSource:true});
+  let finish;
+  assets.readFile = () => new Promise(resolve => { finish = resolve; });
+  const pending = assets.paths("png");
+  assets.invalidateDictionaries();
+  finish(new Blob(["{}"]));
+  await assert.rejects(pending);
+  assets.readFile = async () => new Blob(['{"sample.png":{"path":"images/sample.png","paths":{}}}']);
+  assert.deepEqual([...await assets.paths("png")], ["images/sample.png"]);
+});
+
+test("local test assets resolve through the submodule endpoint and retain dictionary restrictions",async()=>{
+  const previous=globalThis.fetch, requests=[];
+  globalThis.fetch=async path=>{
+    requests.push(path);
+    if(path==="./__local_assets/dict/png/assets_dict.json")return new Response(JSON.stringify({"sample.png":{path:"images/sample.png",paths:{}}}));
+    if(path==="./__local_assets/images/sample.png")return new Response("synthetic");
+    return new Response(null,{status:404});
+  };
+  try {
+    const assets=new SceneAssets({localAssetSource:true});
+    assert.equal(await(await assets.file("./assets/images/sample.png")).text(),"synthetic");
+    await assert.rejects(assets.file("./assets/images/other.png"),/not allowed by dictionary/);
+    await assert.rejects(assets.paths("hca"),/Client\/assets\/dict\/hca/);
+    assert.deepEqual(requests,["./__local_assets/dict/png/assets_dict.json","./__local_assets/images/sample.png","./__local_assets/dict/hca/assets_dict.json"]);
+  } finally { globalThis.fetch=previous; }
+});
+
+test("published dictionaries verify all ten files before exposing the runtime snapshot", async t => {
+  const assets = new SceneAssets();
+  const documents = new Map(["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+    .map(extension => [extension, "{}"]));
+  documents.set("json", '{"options.json":{"path":"custom/options.json","paths":{}}}');
+  const sha256 = text => createHash("sha256").update(text).digest("hex");
+  const metadata = text => ({sha256:sha256(text),size_bytes:Buffer.byteLength(text)});
+  const manifest = JSON.stringify({
+    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:[...documents].map(([extension,text]) => ({path:extension+"/assets_dict.json",...metadata(text)})),
+  });
+  const record = {
+    generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    manifest_sha256:sha256(manifest),
+    files:Object.fromEntries([...documents].filter(([extension]) => !["css","html","js","json"].includes(extension))
+      .map(([extension,text]) => [extension,metadata(text)])),
+  };
+  let manifestText = manifest;
+  assets.readFile = async parts => {
+    if (parts.at(-1) === "active.json") return new Blob([JSON.stringify(record)]);
+    assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
+    if (parts.at(-1) === "asset_dictionary_manifest.json") return new Blob([manifestText]);
+    const text = documents.get(parts[4]);
+    if (text === undefined) throw Object.assign(new Error("missing"),{name:"NotFoundError"});
+    return new Blob([text]);
+  };
+  documents.delete("css");
+  await assert.rejects(assets.prepareDictionaries(),{supportCode:"ASSET_DICTIONARY_MISSING",
+    assetPath:"assets/dict/generations/12/css/assets_dict.json"});
+  assert.equal(assets.dictionaryGenerationId,null);
+  documents.set("css","[]");
+  await assert.rejects(assets.prepareDictionaries(),/css\/assets_dict\.json.*SHA-256/);
+  documents.set("css","{}");
+  manifestText += "\n";
+  await assert.rejects(assets.prepareDictionaries(),/asset_dictionary_manifest\.json.*SHA-256/);
+  manifestText = manifest;
+  record.files.png = metadata("[]");
+  await assert.rejects(assets.prepareDictionaries(),/dictionary_generation_file_mismatch/);
+  record.files.png = metadata("{}");
+  await assets.prepareDictionaries();
+  assert.equal(assets.dictionaryGenerationId,12);
+  assert.deepEqual([...assets.dictionaries.keys()].sort(),["exportjson","hca","jpg","plist","png","usm"]);
+  assert.deepEqual([...assets.publishedDictionaryPaths()].map(([, path]) => path), ["custom/options.json"]);
+  t.mock.method(SceneAssets.prototype, "forDictionaryGeneration", async () => assets);
+  const version = "collision-fixture";
+  const id = createHash("sha256").update(version).digest().readUIntBE(0, 6);
+  const files = [
+    ["LICENSE","license"], ["assets/custom/options.json","repository_data"],
+    ["assets/fallback_assets/character.png","fallback_asset"],
+    ["assets/scene/scene_downloading.json","scene_json"], ["assets/scene/scene_index.json","scene_index"],
+    ["assets/scene/title.json","scene_json"], ["bootstrap/bootstrap.js","javascript"],
+    ["bootstrap/index.html","html"], ["build-state.js","javascript"], ["data/bootstrap-install.js","javascript"],
+    ["data/bootstrap-quest-recovery.js","javascript"], ["index.html","html"],
+    ["manifest.webmanifest","web_app_manifest"], ["pkg/reorsg_client.js","javascript"],
+    ["pkg/reorsg_client_bg.wasm","wasm"], ["sw.js","service_worker"],
+  ].map(([path, kind]) => ({path:"./" + path, kind, ...metadata("{}")}));
+  const buildManifest = JSON.stringify({schema_version:3,client_version:version,client_build_id:id,
+    game_assets_commit_sha:"a".repeat(40),supported_dictionary_schema_versions:[1],files});
+  const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => originalCaches ? Object.defineProperty(globalThis,"caches",originalCaches) : delete globalThis.caches);
+  Object.defineProperty(globalThis,"caches",{configurable:true,value:{
+    open:async () => ({match:async () => new Response(buildManifest)}),
+  }});
+  const collision = await verifyBuildDictionaryCompatibility({
+    id, manifestHash:sha256(buildManifest), generation:{supported_dictionary_schema_versions:[1]},
+  }, "https://client.test/", record);
+  assert.equal(collision.kind, "deferred");
+  assert.equal(collision.path, "./assets/custom/options.json");
+  assert.equal(collision.diagnostic, "dictionary_managed_path_conflict");
+});
+
+test("initial dictionary resume fetches only the recorded immutable manifest and checks its digest", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const sha256 = text => createHash("sha256").update(text).digest("hex");
+  const manifest = JSON.stringify({
+    schema_version:1,dictionary_version:7,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:["css","exportjson","hca","html","jpg","js","json","plist","png","usm"]
+      .map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,sha256:sha256("{}")})),
+  });
+  const requested = [];
+  globalThis.fetch = async url => { requested.push(String(url)); return new Response(manifest); };
+  const invalidReference = await checkDictionaryRelease(undefined, {
+    version:7, hash:sha256(manifest), generation_id:null,
+  });
+  assert.equal(invalidReference.diagnostic, "invalid_initial_dictionary_reference");
+  assert.deepEqual(requested, []);
+  const found = await checkDictionaryRelease(undefined, {version:7,hash:sha256(manifest)});
+  assert.equal(found.ok,true);
+  assert.equal(found.value.manifest.dictionary_version,7);
+  const changed = await checkDictionaryRelease(undefined, {version:7,hash:"b".repeat(64)});
+  assert.equal(changed.diagnostic,"dictionary_manifest_conflict");
+  assert.equal(changed.path,"dictionaries/7/asset_dictionary_manifest.json");
+  assert.deepEqual(changed.logContext,{stage:"verify_dictionary_manifest_hash",expected_sha256:"b".repeat(64),
+    actual_sha256:sha256(manifest),expected_dictionary_version:7});
+  assert.equal(requested.length,2);
+  assert.ok(requested.every(path => path.endsWith("dictionaries/7/asset_dictionary_manifest.json")));
+  for (const [bytes, diagnostic] of [[new Uint8Array([0xff]),"invalid_utf8"], ["{}","invalid_dictionary_manifest"]]) {
+    globalThis.fetch = async () => new Response(bytes);
+    const invalid = await checkDictionaryRelease(undefined,{version:7,hash:sha256(bytes)});
+    assert.equal(invalid.kind,"invalid_published_data");
+    assert.equal(invalid.diagnostic,diagnostic);
+    assert.equal(invalid.path,"dictionaries/7/asset_dictionary_manifest.json");
+    if (diagnostic === "invalid_dictionary_manifest")
+      assert.equal(invalid.logContext.candidate_diagnostic, "invalid_json");
+  }
+});
+
+test("initial dictionary acquisition revalidates staged files and downloads only missing or corrupt files", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    if (originalCaches) Object.defineProperty(globalThis, "caches", originalCaches);
+    else delete globalThis.caches;
+  });
+  const files = new Map();
+  const requests = [];
+  const scope = "https://client.test/play/";
+  const prefix = "dictionaries/7/";
+  const cache = {
+    match:async url => files.get(String(url))?.clone(),
+    put:async (url, response) => files.set(String(url), response),
+  };
+  Object.defineProperty(globalThis, "caches", {configurable:true, value:{open:async () => cache}});
+  globalThis.fetch = async url => {
+    requests.push(String(url));
+    return String(url).endsWith("/hca/assets_dict.json")
+      ? new Response(null, {status:503}) : new Response("{}");
+  };
+  const hash = createHash("sha256").update("{}").digest("hex");
+  const release = {hash, prefix, bytes:new TextEncoder().encode("{}"), manifest:{
+    files:["css","exportjson","hca"].map(extension => ({
+      path:extension + "/assets_dict.json", size_bytes:2, sha256:hash,
+    })),
+  }};
+  const oversized = structuredClone(release);
+  oversized.manifest.files.at(-1).size_bytes = Number.MAX_SAFE_INTEGER;
+  const rejected = await stageDictionaryRelease(oversized, {initialScope:scope});
+  assert.equal(rejected.kind,"invalid_published_data");
+  assert.equal(rejected.diagnostic,"dictionary_size_limit_exceeded");
+  assert.equal(rejected.path,prefix + "hca/assets_dict.json");
+  assert.deepEqual(requests, []);
+  assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
+  assert.equal(requests.filter(path => path.endsWith("/css/assets_dict.json")).length,1);
+  files.set(scope + prefix + "exportjson/assets_dict.json", new Response("[]"));
+  requests.length = 0;
+  assert.equal((await stageDictionaryRelease(release, {initialScope:scope})).ok,false);
+  assert.equal(requests.some(path => path.endsWith("/css/assets_dict.json")),false);
+  assert.equal(requests.filter(path => path.endsWith("/exportjson/assets_dict.json")).length,1);
+  assert.equal(await files.get(scope + prefix + "exportjson/assets_dict.json").text(),"{}");
+});
+
+
+test("fixed dictionary repair follows the IndexedDB Active generation and rejects a stale view", async t => {
+  const originalFetch = globalThis.fetch;
+  const originalBuildState = globalThis.reorsgClientBuildState;
+  const originalSelection = selectedClientBuild();
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {configurable:true, value:{storage:{
+    async getDirectory() { throw Object.assign(new Error("missing"), {name:"NotFoundError"}); },
+  }}});
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    globalThis.reorsgClientBuildState = originalBuildState;
+    selectClientBuild(originalSelection);
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else delete globalThis.navigator;
+  });
+  const requestPaths = [];
+  const extensions = ["css","exportjson","hca","html","jpg","js","json","plist","png","usm"];
+  const latest = JSON.stringify({
+    schema_version:1,dictionary_version:8,dictionary_schema_version:1,source_commit_sha:"a".repeat(40),
+    files:extensions.map(extension => ({path:extension+"/assets_dict.json",size_bytes:2,
+      sha256:createHash("sha256").update("{}").digest("hex")})),
+  });
+  let corruptCandidate = false;
+  globalThis.fetch = async url => {
+    requestPaths.push(url);
+    if (url.includes("/dictionaries/7/")) return new Response(null,{status:404});
+    if (url.endsWith("/asset_dictionary_manifest.json")) return new Response(latest);
+    if (url.endsWith("/assets_dict.json")) return new Response(corruptCandidate && url.endsWith("/css/assets_dict.json") ? "[]" : "{}");
+    return new Response(null,{status:404});
+  };
+  const dictionary = {
+    generation_id:12,active_revision:3,commit_sha:"a".repeat(40),release_tag:null,
+    validation_level:"digest_verified",dictionary_version:7,dictionary_schema_version:1,
+    manifest_sha256:"b".repeat(64),
+    files:Object.fromEntries(["exportjson","hca","jpg","plist","png","usm"].map(extension =>
+      [extension,{sha256:"c".repeat(64),size_bytes:2}])),
+  };
+  const build = {manifestHash:"d".repeat(64),dictionary};
+  let state = {active:build};
+  globalThis.reorsgClientBuildState = async () => state;
+  selectClientBuild(build);
+  const unavailable = await repairSavedDictionaryRelease();
+  assert.equal(unavailable.ok,false);
+  assert.equal(unavailable.kind,"fixed_dictionary_unavailable");
+  assert.equal(unavailable.candidateVersion,8);
+  assert.equal(unavailable.candidateDiagnostic,"candidate_files_verified");
+  assert.ok(requestPaths.slice(0,2).every(path => path.endsWith("/dictionaries/7/asset_dictionary_manifest.json")));
+  assert.equal(requestPaths.filter(path => path.endsWith("/assets_dict.json")).length,10);
+  corruptCandidate = true;
+  const corrupt = await repairSavedDictionaryRelease();
+  assert.equal(corrupt.ok,false);
+  assert.equal(corrupt.candidateDiagnostic,"hash_mismatch");
+  assert.equal(corrupt.candidatePath,"dictionaries/8/css/assets_dict.json");
+  const requests = requestPaths.length;
+  state = {active:build, preparing:{}};
+  await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
+  state = {active:{...build,dictionary:{...dictionary,generation_id:13}}};
+  await assert.rejects(repairSavedDictionaryRelease(),{reason:"dictionary_generation_changed"});
+  assert.equal(requestPaths.length,requests);
+});
+
+test("missing dictionary, invalid dictionary and missing asset report distinct locations",async()=>{
+  const assets=new SceneAssets();
+  assets.readFile=async()=>{throw Object.assign(new Error("missing"),{name:"NotFoundError"});};
+  assert.equal(await assets.importDictionary("png"),null);
+  await assert.rejects(assets.paths("png"), /OPFS.*assets\/dict\/active\.json/);
+  assert.equal((await assets.paths("png",true)).size,0);
+  const png = '{"background.png":{"path":"images/background.png","paths":{}}}';
+  const documents = {png, jpg:"{}", hca:"{}", usm:"{}", plist:"{}", exportjson:"{}"};
+  const files = Object.fromEntries(Object.entries(documents).map(([key,text])=>[key,{
+    size_bytes:Buffer.byteLength(text),sha256:createHash("sha256").update(text).digest("hex"),
+  }]));
+  const record = {generation_id:12, active_revision:3, commit_sha:"a".repeat(40), release_tag:"test",
+    validation_level:"schema_only", files};
+  let activeText = JSON.stringify(record);
+  assets.readFile=async parts=>{
+    if(parts.at(-1)==="active.json")return new Blob([activeText]);
+    if(parts.includes("dict")){
+      assert.deepEqual(parts.slice(0,4),["assets","dict","generations","12"]);
+      return new Blob([documents[parts[4]]]);
+    }
+    throw Object.assign(new Error("missing"),{name:"NotFoundError"});
+  };
+  activeText = '{"generation_id":99,' + activeText.slice(1);
+  await assert.rejects(assets.paths("png"), /Invalid dictionary generation JSON/);
+  await assert.rejects(assets.importDictionary("png"), /Invalid dictionary generation JSON/);
+  activeText = JSON.stringify(record);
+  documents.exportjson="[]";
+  await assert.rejects(assets.paths("png"),/exportjson.*SHA-256 mismatch/);
+  assert.equal(assets.dictionaries.size,0);
+  assert.equal(assets.dictionaryGenerationId,null);
+  documents.exportjson="{}";
+  const navigatorDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const idbDescriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", {configurable: true, value: {
+    open() {
+      const open = {result: {close() {}, transaction() {
+        const request = result => {
+          const record = {result};
+          queueMicrotask(() => record.onsuccess());
+          return record;
+        };
+        const tx = {objectStore: () => ({
+          get: key => request(key === "asset-writer-store-uninitialized" ? true : undefined),
+          getAll: () => request([]),
+        })};
+        setImmediate(() => tx.oncomplete());
+        return tx;
+      }}};
+      queueMicrotask(() => open.onsuccess());
+      return open;
+    },
+  }});
+  let releaseWriter;
+  const writer = new Promise(resolve => { releaseWriter = resolve; });
+  let operation;
+  const storageDirectory = {
+    async getDirectoryHandle(name) {
+      if (name === "asset_ops" && !operation) {
+        throw Object.assign(new Error("missing"), {name:"NotFoundError"});
+      }
+      return storageDirectory;
+    },
+    async *entries() {
+      yield ["1", {kind:"directory", async getFileHandle() {
+        return {async getFile(){return new Blob([JSON.stringify(operation)]);}};
+      }}];
+    },
+  };
+  Object.defineProperty(globalThis, "navigator", {configurable:true,value:{storage:{
+    async getDirectory(){return storageDirectory;},
+  },locks:{request(name, options, work){
+    assert.equal(name, "asset-storage-io");
+    assert.deepEqual(options, {mode:"shared"});
+    return writer.then(work);
+  }}}});
+  try {
+    const waiting = assets.file("./assets/images/background.png");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(assets.dictionaryGenerationId,null);
+    releaseWriter();
+    await assert.rejects(waiting,{supportCode:"ASSET_LOCAL_MISSING",assetPath:"./assets/images/background.png"});
+    operation = {schema_version:2, operation_id:1, kind:"multi_path_import", phase:"restoring", entries:[
+      {destination_path:"./assets/images/background.png",new_sha256:"a".repeat(64),new_size_bytes:2,
+        previous_existed:false,backup_path:null,previous_sha256:null},
+    ]};
+    await assert.rejects(assets.file("./assets/images/background.png"), /recovery_required.*background\.png/);
+  } finally {
+    if (navigatorDescriptor) Object.defineProperty(globalThis, "navigator", navigatorDescriptor);
+    else delete globalThis.navigator;
+    if (idbDescriptor) Object.defineProperty(globalThis, "indexedDB", idbDescriptor);
+    else delete globalThis.indexedDB;
+  }
+  assert.equal(assets.dictionaryGenerationId,12);
+  assets.invalidateDictionaries();
+  assert.equal(assets.dictionaryGenerationId,null);
+});
+
+test("pointer release activates once and releases browser capture", async () => {
+  const captures=new Set(),activations=[],errors=[],listeners=new Map();
+  const canvas={
+    addEventListener(type, handler){listeners.set(type, handler);},
+    removeEventListener(type){listeners.delete(type);},
+    setPointerCapture(id){captures.add(id);},
+    hasPointerCapture(id){return captures.has(id);},
+    releasePointerCapture(id){captures.delete(id);},
+  };
+  const state={models:new Map([["button.a",{data:{}}]])};
+  const view={renderer:{canvas,nodes:[{interactive:true,ref:"button.a"}],hit:(_node,x)=>x<10},current:state,sequence:0,refresh(){},
+    activate(...args){activations.push(args);return {ok:true,value:null};},onError:error=>errors.push(error)};
+  const input=new SceneInput(view),event={pointerId:1,button:0,clientX:0,clientY:0};
+  try {
+    view.renderer.view = {};
+    view.renderer.pointerLayoutCurrent = () => false;
+    view.renderer.pointerOrigin = () => assert.fail("A wheel event must not use the previous layout");
+    listeners.get("wheel")({...event, deltaMode:0});
+    delete view.renderer.pointerLayoutCurrent;
+    input.press(event);
+    assert.equal(input.pointer.ref,"button.a");
+    input.release({...event,pointerId:2,getCoalescedEvents:() => assert.fail("Only the owning Pointer is hit-tested")});
+    assert.equal(captures.has(1),true);
+    input.release(event);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1]]);
+    assert.equal(captures.size,0);
+    input.press(event);
+    input.move({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
+    assert.equal(input.pointer,null);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1]]);
+    input.press(event);
+    input.release({...event,getCoalescedEvents:() => [{clientX:20,clientY:0},event]});
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    assert.deepEqual(activations,[["button.a",1]]);
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      input.press(event);
+      listeners.get(type)({...event, pointerId:2});
+      assert.equal(input.pointer?.id, 1);
+      listeners.get(type)(event);
+      assert.equal(input.pointer, null);
+      input.release(event);
+      assert.deepEqual(activations,[["button.a",1]]);
+    }
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(errors,[]);
+    let finish;
+    view.activate = () => new Promise(resolve => { finish = resolve; });
+    input.press(event);
+    input.release(event);
+    view.current = {...state};
+    finish({ok:false,error:"Obsolete scene failure"});
+    await Promise.resolve();
+    assert.deepEqual(errors,[]);
+    state.models.get("button.a").data.se = "fixture";
+    view.playAudio = () => { throw new Error("Audio failed"); };
+    view.activate = () => { throw new Error("Current scene failure"); };
+    input.press(event);
+    input.release(event);
+    assert.deepEqual(errors,["Audio failed","Current scene failure"]);
+    delete state.models.get("button.a").data.se;
+    view.activate = ref => activations.push([ref,view.sequence]);
+    canvas.releasePointerCapture = id => {
+      captures.delete(id);
+      throw new DOMException("Pointer ended before capture release", "NotFoundError");
+    };
+    input.press(event);
+    input.release(event);
+    input.release(event);
+    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.equal(captures.size,0);
+    view.refresh = () => { throw new Error("Pressed redraw failed"); };
+    input.press(event);
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    view.refresh = () => {};
+    input.press(event);
+    view.refresh = () => { throw new Error("Release redraw failed"); };
+    input.release(event);
+    assert.equal(input.pointer,null);
+    assert.equal(captures.size,0);
+    assert.deepEqual(activations,[["button.a",1],["button.a",4]]);
+    assert.deepEqual(errors.slice(-2), ["Pressed redraw failed", "Release redraw failed"]);
+  } finally {input.destroy();}
+});
+
+test("HTML game overlays use the visible Scene margins after rotation", t => {
+  const stored = new Map();
+  let dimensions = {width:360,height:640};
+  const descriptors = ["window", "getComputedStyle"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis,key)]);
+  Object.defineProperty(globalThis, "window", {configurable:true,value:{devicePixelRatio:1}});
+  Object.defineProperty(globalThis, "getComputedStyle", {configurable:true,value:() => ({
+    getPropertyValue:side => ["--safe-left", "--safe-right"].includes(side) ? "20px" : "0px",
+  })});
+  t.after(() => {
+    for (const [key, descriptor] of descriptors) {
+      if (descriptor) Object.defineProperty(globalThis,key,descriptor);
+      else delete globalThis[key];
+    }
+  });
+  const renderer = Object.create(WebGLRenderer.prototype);
+  renderer.canvas = {getBoundingClientRect:() => dimensions,
+    parentElement:{style:{setProperty:(key,value) => stored.set(key,value)}}};
+  renderer.layout();
+  assert.equal(stored.get("--game-left"), "20px");
+  assert.equal(stored.get("--game-right"), "20px");
+  assert.equal(stored.get("--game-top"), "230px");
+  assert.equal(stored.get("--game-bottom"), "230px");
+  const view = renderer.view;
+  const revision = renderer.pointerLayoutRevision;
+  dimensions = {...dimensions,left:15};
+  window.devicePixelRatio = 2;
+  renderer.layout();
+  assert.equal(renderer.view, view);
+  assert.notEqual(renderer.pointerLayoutRevision, revision);
+  assert.equal(renderer.canvas.width, 720);
+  dimensions = {width:1600,height:720};
+  renderer.layout();
+  assert.equal(stored.get("--game-left"), "160px");
+  assert.equal(stored.get("--game-right"), "160px");
+  assert.equal(stored.get("--game-top"), "0px");
+  assert.equal(stored.get("--game-bottom"), "0px");
+});
+
+test("the first tap after a canvas resize or safe-area change uses the redrawn button bounds", t => {
+  const renderer = Object.create(WebGLRenderer.prototype);
+  const drawnRect = {left:10,top:20,width:100,height:60};
+  const currentRect = {...drawnRect};
+  renderer.rect = drawnRect;
+  renderer.canvas = {getBoundingClientRect:() => currentRect, addEventListener(){}, removeEventListener(){}};
+  renderer.view = {left:0,top:0,width:100,height:60,cx:50,cy:30,scale:1};
+  const node = {ref:"ui.button.resize",interactive:true,matrix:[2,0,0,0.5,0,0],
+    geometry:{width:20,height:20}};
+  renderer.nodes = [node];
+  const activations = [];
+  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
+    activate(reference){activations.push(reference);}});
+  assert.equal(renderer.hit(node,60,50),true);
+  assert.equal(renderer.hitViewport(60,50),true);
+  const layout = renderer.layout;
+  renderer.layout = () => {};
+  renderer.drawNode = () => {};
+  let drawError = 1282;
+  renderer.gl = {NO_ERROR:0, viewport(){}, disable(){}, clearColor(){}, clear(){},
+    useProgram(){}, bindVertexArray(){}, activeTexture(){}, getError:() => drawError};
+  const held = {pointerId:1,button:0,clientX:60,clientY:50};
+  input.press(held);
+  assert.equal(input.pointer?.ref, node.ref);
+  const beforeFailure = renderer.pointerLayoutRevision;
+  assert.throws(() => renderer.draw(true), /WebGL draw failed/);
+  assert.equal(renderer.hit(node,60,50),false);
+  assert.equal(renderer.hitViewport(60,50),false);
+  drawError = renderer.gl.NO_ERROR;
+  renderer.draw(true);
+  assert.notEqual(renderer.pointerLayoutRevision, beforeFailure);
+  assert.equal(renderer.hit(node,60,50),true);
+  input.release(held);
+  assert.deepEqual(activations, []);
+  renderer.layout = layout;
+  currentRect.width = 60;
+  currentRect.height = 100;
+  assert.equal(renderer.hit(node,60,50),false);
+  assert.equal(renderer.hitViewport(60,50),false);
+  renderer.draw = propagate => {
+    assert.equal(propagate, true);
+    renderer.rect = {...currentRect};
+    renderer.view = {left:0,top:0,width:60,height:100,cx:30,cy:50,scale:1};
+  };
+  try {
+    const tap = {pointerId:1,button:0,clientX:58,clientY:70};
+    input.press(tap);
+    input.release(tap);
+    assert.deepEqual(activations, [node.ref]);
+    assert.equal(renderer.hit(node,58,76),false);
+    assert.equal(renderer.hitViewport(40,70),true);
+    const previous = Object.getOwnPropertyDescriptor(globalThis,"getComputedStyle");
+    let bottomInset = "0px";
+    t.after(() => previous ? Object.defineProperty(globalThis,"getComputedStyle",previous) : delete globalThis.getComputedStyle);
+    Object.defineProperty(globalThis,"getComputedStyle",{configurable:true,value:() => ({
+      getPropertyValue: key => key === "--safe-bottom" ? bottomInset : "0px",
+    })});
+    renderer.insets = {left:0,right:0,top:0,bottom:0};
+    input.press(tap);
+    bottomInset = "20px";
+    input.release(tap);
+    assert.deepEqual(activations,[node.ref]);
+    renderer.draw = () => {
+      renderer.insets.bottom = 20;
+      renderer.view = {...renderer.view,height:80,cy:40};
+    };
+    const afterInsetChange = {...tap,clientY:60};
+    input.press(afterInsetChange);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref]);
+    input.press(afterInsetChange);
+    currentRect.left += 2;
+    assert.equal(renderer.hit(node,afterInsetChange.clientX,afterInsetChange.clientY),true);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref]);
+    renderer.draw = () => { renderer.rect = {...currentRect}; };
+    input.press(afterInsetChange);
+    input.release(afterInsetChange);
+    assert.deepEqual(activations,[node.ref,node.ref,node.ref]);
+  } finally { input.destroy(); }
+});
+
+test("a redrawn layout cancels the held tap even if the release is inside the new bounds", t => {
+  const globals = {window:{devicePixelRatio:1}, getComputedStyle:() => ({getPropertyValue:() => "0px"})};
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  let width = 480;
+  const renderer = Object.create(WebGLRenderer.prototype);
+  renderer.canvas = {getBoundingClientRect:() => ({left:0,top:0,width,height:300}),
+    addEventListener(){}, removeEventListener(){}};
+  const node = {ref:"ui.button.start",interactive:true,matrix:[1,0,0,1,0,0],geometry:{width:200,height:100}};
+  renderer.nodes = [node];
+  renderer.layout();
+  let activations = 0;
+  const input = new SceneInput({renderer, current:{models:new Map()}, sequence:0, refresh(){},
+    activate() {activations++;}});
+  try {
+    const tap = {pointerId:1, button:0, clientX:240, clientY:150};
+    input.press(tap);
+    width = 500;
+    renderer.layout();
+    assert.equal(renderer.hit(node, tap.clientX, tap.clientY),true);
+    input.release(tap);
+    assert.equal(activations,0);
+    input.press(tap);
+    input.release(tap);
+    assert.equal(activations,1);
+  } finally { input.destroy(); }
+});
+
+test("page visibility and WebGL availability gate Quest input and progression", async t => {
+  const globals = {window:new EventTarget(), document:new EventTarget()};
+  for (const [key, value] of Object.entries(globals)) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(() => previous ? Object.defineProperty(globalThis,key,previous) : delete globalThis[key]);
+  }
+  const events = [];
+  const questVisibility = [];
+  const renderer = {canvas:new EventTarget(), lost:false};
+  const runtime = {
+    gameAssets:{setQuestForeground(value) { questVisibility.push(value); }}, questPresentation:{setForeground() {}},
+    questVoice:{setForeground() {}}, cancelQuestInput:() => events.push("cancel input"),
+  };
+  const dispose = installQuestForeground(runtime,{async setForeground(value) { events.push(value); }},
+    {showError:() => assert.fail("Visibility change should succeed"), renderer});
+  t.after(dispose);
+  await Promise.resolve();
+  globals.document.hidden = true;
+  globals.document.dispatchEvent(new Event("visibilitychange"));
+  assert.deepEqual(events,[true,"cancel input",false]);
+  globals.document.hidden = false;
+  globals.document.dispatchEvent(new Event("visibilitychange"));
+  renderer.lost = true;
+  renderer.canvas.dispatchEvent(new Event("webglcontextlost"));
+  assert.deepEqual(events.slice(-2),["cancel input",true]);
+  assert.equal(questVisibility.at(-1),false);
+  renderer.lost = false;
+  renderer.canvas.dispatchEvent(new Event("webglcontextrestored"));
+  assert.deepEqual(questVisibility,[true,false,true,false,true]);
+});
+
+test("a button activates without pointer capture or a working audio device", () => {
+  const listeners = new Map();
+  const actions = [];
+  const failures = [];
+  const canvas = {
+    addEventListener(type, handler) { listeners.set(type, handler); },
+    removeEventListener(type) { listeners.delete(type); },
+  };
+  const input = new SceneInput({
+    renderer:{canvas, nodes:[{interactive:true, ref:"ui.button.title"}], hit:() => true},
+    audio:{unlock() { throw new Error("No audio device"); }},
+    current:{models:new Map([["ui.button.title", {data:{}}]])},
+    sequence:0,
+    refresh() {},
+    onError:(_message, code) => failures.push(code),
+    activate(reference) { actions.push(reference); },
+  });
+  try {
+    const event = {pointerId:1, button:0, clientX:0, clientY:0};
+    listeners.get("pointerdown")(event);
+    listeners.get("pointerup")(event);
+    listeners.get("pointerdown")(event);
+    listeners.get("pointerleave")(event);
+    listeners.get("pointerup")(event);
+    listeners.get("pointerdown")(event);
+    listeners.get("webglcontextlost")();
+    listeners.get("pointerup")(event);
+    assert.deepEqual(actions, ["ui.button.title"]);
+    assert.deepEqual(failures, Array(3).fill("AUDIO_PLAYBACK_FAILED"));
+  } finally { input.destroy(); }
+});
+
+test("title background taps exclude buttons and wait for home entry validation", async () => {
+  let ready = false;
+  const checked = [];
+  const canvas = {addEventListener(){}, removeEventListener(){}};
+  const renderer = {canvas, nodes:[{button:true, interactive:false, ref:"ui.button.login"}],
+    hit:(_node, x) => x === 20, hitViewport:x => x > 0};
+  const view = {renderer, refresh(){}, sequence:0};
+  const runtime = new SceneRuntime(core, {
+    setLoading:value => { view.loading = value; },
+    checkEntry:name => {
+      checked.push(name);
+      return name === "title" || ready ? {ok:true} : {ok:false,error:"fallback unavailable"};
+    },
+    isCurrent:() => true,
+    prepare:async scene => ({ok:true,value:{scene,models:new Map(),ready:new Set()}}),
+    commit(state) { view.current = state; return {ok:true}; },
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[],
+  }))}));
+  const index = ["home","title"].map(scene_name => ({scene_name,
+    scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16)}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  assert.equal((await runtime.transition("title","version",1)).ok,true);
+  let action;
+  view.onError = () => {};
+  view.activate = (reference, activationId) =>
+    (action = runtime.activate(reference,{activationId,version:"version",generation:1}));
+  const input = new SceneInput(view);
+  const pointer = x => ({pointerId:1,button:0,clientX:x,clientY:50});
+  try {
+    for (const x of [0,20]) {
+      input.press(pointer(x));
+      input.release(pointer(x));
+    }
+    input.press(pointer(10));
+    input.move(pointer(20));
+    input.release(pointer(10));
+    assert.equal(action,undefined);
+    input.press(pointer(10));
+    input.release(pointer(10));
+    assert.equal((await action).error,"fallback unavailable");
+    assert.equal(runtime.active.scene,"title");
+    ready = true;
+    input.press(pointer(10));
+    input.release(pointer(10));
+    assert.equal((await action).ok,true);
+    assert.equal(runtime.active.scene,"home");
+    assert.deepEqual(checked,["title","home","home"]);
+  } finally { input.destroy(); }
+});
+
+test("Scene repair leaves business actions to a fresh input and ignores obsolete repairs", async t => {
+  const previous = Object.getOwnPropertyDescriptor(globalThis,"document");
+  const nodes = new Map();
+  const element = selector => {
+    if (!nodes.has(selector)) nodes.set(selector,{hidden:true,disabled:false});
+    return nodes.get(selector);
+  };
+  Object.defineProperty(globalThis,"document",{configurable:true,value:{querySelector:element}});
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis,"document",previous);
+    else delete globalThis.document;
+  });
+  let repair;
+  let rejectDictionaries;
+  let activations = 0;
+  const repairErrors = [];
+  const view = {current:{},onCommit() {}};
+  const sceneAssets = {dictionaryGenerationId:null,
+    prepareDictionaries:() => new Promise((_resolve, reject) => { rejectDictionaries = reject; })};
+  const runRepairableAction = installSceneRetry(view,{
+    runtime:{
+      async activate() { activations++; return {ok:false,retryScene:"quest_battle"}; },
+      transition() { assert.fail("Repair must not enter the battle without its Controller"); },
+    },
+    distribution:{
+      files:[{required_for:"scene",path:"assets/scene/quest_battle.json"}],
+      repairScene:() => new Promise(resolve => { repair = resolve; }),
+    },
+    sceneAssets,
+    current:() => true,
+    showError:(...args) => repairErrors.push(args),
+  });
+  const retry = element("#scene-retry");
+  const status = element("#scene-repair-status");
+  const obsolete = view.activate("ui.button.begin",1);
+  await Promise.resolve();
+  view.current = {};
+  view.onCommit("home");
+  rejectDictionaries(new Error("obsolete dictionary failure"));
+  assert.equal((await obsolete).ok,true);
+  assert.equal(activations,0);
+  assert.equal(retry.hidden,true);
+  sceneAssets.dictionaryGenerationId = 1;
+  const attempted = view.activate("ui.button.begin",2);
+  assert.equal(view.activate("ui.button.begin",2),attempted);
+  await attempted;
+  assert.equal(retry.hidden,false);
+  const retryHandler = retry.onclick;
+  assert.equal(view.activate("ui.button.begin",2),attempted);
+  assert.equal(retry.onclick,retryHandler);
+  assert.equal(activations,1);
+  const pending = retry.onclick();
+  view.current = {};
+  view.onCommit("home");
+  repair({ok:true});
+  await pending;
+  assert.equal(status.hidden,true);
+  assert.equal(retry.hidden,true);
+  let actionCalls = 0;
+  await runRepairableAction(async () => {
+    actionCalls++;
+    return {ok:false,retryScene:"quest_battle"};
+  });
+  assert.equal(retry.hidden,false);
+  const failed = retry.onclick();
+  const failure = {ok:false, error:"size mismatch", diagnostic:"size_mismatch",
+    logContext:{expected_size:10, actual_size:11, http_status:200}};
+  repair(failure);
+  await failed;
+  assert.equal(repairErrors.length, 1);
+  assert.equal(repairErrors[0][2], "SCENE_DOWNLOAD_FAILED");
+  assert.equal(repairErrors[0][3], failure);
+  const next = retry.onclick();
+  repair({ok:true});
+  await next;
+  assert.equal(status.hidden,false);
+  assert.equal(retry.hidden,true);
+  assert.equal(actionCalls,1);
+});
+
+test("Stopping a Scene runtime disposes a late preparation without publishing it", async () => {
+  let completePreparation;
+  let startPreparation;
+  const preparing = new Promise(resolve => { startPreparation = resolve; });
+  const prepared = {ready:new Set()};
+  const loading = [];
+  const disposed = [];
+  const scene = {version:2,scene:"title",assets:{bgm:{},se:{},background:{},animation:{},
+    ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
+  const runtime = new SceneRuntime(core, {
+    setLoading(value) { loading.push(value); },
+    checkEntry:() => ({ok:true}),
+    isCurrent:() => true,
+    prepare(_scene, _ticket, {signal}) {
+      return new Promise(resolve => {
+        completePreparation = resolve;
+        startPreparation(signal);
+      });
+    },
+    commit() { assert.fail("A stopped runtime cannot publish a Scene"); },
+    dispose(value) { disposed.push(value); },
+  }, () => ({ok:true,value:Buffer.from(JSON.stringify(scene))}));
+  const scene_id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
+  assert.equal(runtime.setIndex({scenes:[{scene_name:"title", scene_id}]}).ok, true);
+  const transition = runtime.transition("title", "version", 1);
+  const signal = await preparing;
+  assert.equal(signal.aborted, false);
+  runtime.release();
+  assert.equal(signal.aborted, true);
+  completePreparation({ok:true,value:prepared});
+  assert.equal((await transition).ok, false);
+  assert.deepEqual(disposed, [prepared]);
+  assert.deepEqual(loading, [true]);
+});
+
+test("Rust Scene state releases failed transitions and validates binding identity", async () => {
+  const needsCrypto = !globalThis.crypto;
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+  if (needsCrypto) Object.defineProperty(globalThis, "crypto", {value:webcrypto,configurable:true});
+  try {
+    const id = Number.parseInt(createHash("sha256").update("title").digest("hex").slice(0,12),16);
+    const loading = [];
+    let ready;
+    const reads = [];
+    let checkedCritical;
+    let allowed = false;
+    const denied = {ok:false,error:"Quest in progress"};
+    const runtime = new SceneRuntime(core,{
+      canTransition:() => allowed ? {ok:true} : denied,
+      setLoading:value=>loading.push(value),checkEntry:()=>new Promise(resolve=>{ready=resolve;}),
+      isCurrent:ticket=>ticket.generation === 1,
+      async validateCritical(scene) {
+        checkedCritical = scene.scene;
+        return {ok:true,value:null};
+      }},
+      async name => {
+        reads.push(name);
+        const source = {version:2,scene:name,assets:{bgm:{},se:{},background:{},animation:{},
+          ui:{image:{},button:{},"toggle button":{},window:{}}},asset_order:[],critical:[],prefetch:[]};
+        return {ok:true,value:new TextEncoder().encode(JSON.stringify(source))};
+      });
+    assert.equal((await runtime.setIndex({scenes:[{scene_name:"title",scene_id:id}]})).ok,true);
+    assert.equal(await runtime.transition("title","version",0),denied);
+    assert.deepEqual(loading,[]);
+    allowed = true;
+    const pending = runtime.transition("title","version",0);
+    assert.equal(runtime.loading,true);
+    assert.equal((await runtime.transition("title","version",0)).ok,false);
+    ready({ok:false,error:"synthetic entry failure"});
+    assert.equal((await pending).error,"synthetic entry failure");
+    assert.equal(runtime.loading,false);
+    assert.deepEqual(loading,[true,false]);
+    const clock = Object.getOwnPropertyDescriptor(globalThis, "performance");
+    let now = 0;
+    Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
+    try {
+      const expiring = runtime.transition("title","version",1);
+      now = 60_000;
+      ready({ok:true});
+      const timeout = await expiring;
+      assert.equal(timeout.code,"SCENE_TRANSITION_TIMEOUT");
+      assert.deepEqual(timeout.logContext,{stage:"prepare_scene",scene:"title",scene_id:id,
+        request_id:2,elapsed_ms:60_000,timeout_ms:60_000});
+      assert.equal(runtime.loading,false);
+      assert.equal(runtime.active,null);
+    } finally {
+      Object.defineProperty(globalThis,"performance",clock);
+    }
+    const page = new EventTarget();
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+    Object.defineProperty(globalThis, "window", {configurable:true,value:page});
+    now = 0;
+    Object.defineProperty(globalThis, "performance", {configurable:true,value:{now:() => now}});
+    try {
+      const stalled = runtime.transition("title","version",1);
+      now = 59_999;
+      page.dispatchEvent(new Event("pageshow"));
+      assert.equal(runtime.loading, true);
+      now = 60_000;
+      page.dispatchEvent(new Event("pageshow"));
+      assert.equal((await stalled).code,"SCENE_TRANSITION_TIMEOUT");
+    } finally {
+      Object.defineProperty(globalThis, "performance", clock);
+      if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
+      else delete globalThis.window;
+    }
+    assert.equal((await runtime.transition("title","version",1)).code,"SCENE_TRANSITION_DRAINING");
+    ready({ok:true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(reads,[]);
+    const scene={scene:"title",assets:{ui:{button:{start:{}},"toggle button":{}}}};
+    const execute=()=>({ok:true,value:null});
+    assert.equal(runtime.registerBinding(scene,"ui.button.start",execute).ok,true);
+    const bindings=resolveBindings({[id]:{start:{action:"start"}}},new Map([["title",scene]]),new Map([["title",id]]),new Map([["start",{kind:"button",execute}]]));
+    assert.equal(bindings.ok,true);
+    assert.equal(bindings.value.get(id+"/ui.button.start"),execute);
+    const registry = {[id]:{start:{action:"start"}}};
+    const index = new Map([["title",id]]);
+    const scenes = new Map([["title",scene]]);
+    const sceneHandler = {kind:"button",scene:"title",sameScene:true,execute};
+    assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,true);
+    assert.equal(resolveBindings(registry,scenes,index,
+      new Map([["start",{...sceneHandler,scene:"home"}]])).ok,false);
+    scene.assets.ui.button.start.transition = {type:"normal",scene:"home"};
+    assert.equal(resolveBindings(registry,scenes,index,new Map([["start",sceneHandler]])).ok,false);
+    delete scene.assets.ui.button.start.transition;
+    const handlers = new Map([["start",{kind:"button",execute}]]);
+    assert.equal((await runtime.loadBindings({1:{}},handlers)).ok,false);
+    assert.deepEqual(reads,[]);
+    assert.equal((await runtime.loadBindings({[id]:{start:{action:"start"}}},handlers)).ok,false);
+    assert.equal((await runtime.loadBindings({[id]:{}},handlers)).ok,true);
+    assert.deepEqual(reads,["title","title"]);
+    assert.equal(runtime.registerCondition("condition1",execute).ok,false);
+    const checking = runtime.checkReady("title","version",0);
+    ready({ok:true,value:null});
+    assert.equal((await checking).ok,false);
+    assert.equal(checkedCritical,"title");
+    const controller = new AbortController();
+    const cancelled = runtime.checkReady("title","version",1,controller.signal);
+    const beforeCancel = reads.length;
+    controller.abort();
+    ready({ok:true,value:null});
+    assert.equal((await cancelled).exception.name, "AbortError");
+    assert.equal(reads.length, beforeCancel);
+    assert.equal(runtime.active,null);
+    assert.equal(runtime.loading,false);
+    assert.deepEqual(loading,[true,false,true,false,true,false]);
+  } finally {
+    if (needsCrypto) {
+      if (previous) Object.defineProperty(globalThis, "crypto", previous);
+      else delete globalThis.crypto;
+    }
+  }
+});
+
+test("late Button events cannot invoke a business Action after the originating Scene leaves", async () => {
+  const index = ["quest_select","home"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+  }));
+  let finishEvents;
+  let generation = 1;
+  let entryAllowed = true;
+  const button = {};
+  const runtime = new SceneRuntime(core, {
+    checkEntry:() => ({ok:true}), setLoading() {},
+    isDistributionCurrent:ticket => ticket.generation === generation,
+    isCurrent:ticket => ticket.generation === generation && (ticket.name === "home" || entryAllowed),
+    prepare:() => ({ok:true,value:{ready:new Set()}}), dispose() {}, commit:() => ({ok:true}),
+    buttonData:() => button,
+    applyEvents:() => new Promise(resolve => { finishEvents = resolve; }),
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:scene === "quest_select" ? {start:button} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest_select" ? ["ui.button.start"] : [],critical:[],prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  let actions = 0;
+  assert.equal(runtime.registerBinding(runtime.active,"ui.button.start", () => {
+    actions++;
+    return {ok:true};
+  }).ok,true);
+  const activate = (activationId, generation) => runtime.activate("ui.button.start",
+    {activationId,version:"version",generation});
+  const first = activate(1, 1);
+  const completeFirst = finishEvents;
+  const duplicate = activate(1, 1);
+  assert.equal(finishEvents,completeFirst);
+  completeFirst({ok:true});
+  const success = await first;
+  assert.equal(success.ok,true);
+  assert.equal(await duplicate,success);
+  assert.equal(await activate(1, 1),success);
+  assert.equal(actions,1);
+  const refused = activate(2, 1);
+  finishEvents({ok:false,error:"events failed"});
+  const failure = await refused;
+  assert.equal(failure.ok,false);
+  assert.equal(await activate(2, 1),failure);
+  const stale = activate(3, 1);
+  generation = 2;
+  finishEvents({ok:true});
+  assert.equal((await stale).ok,false);
+  assert.equal(actions,1);
+  entryAllowed = false;
+  finishEvents = null;
+  const pending = activate(4, 2);
+  assert.equal(typeof finishEvents,"function");
+  assert.equal((await runtime.transition("home","version",2)).ok,true);
+  finishEvents({ok:true});
+  assert.equal((await pending).ok,false);
+  assert.equal(runtime.active.scene, "home");
+  assert.equal((await activate(4, 2)).ok,false);
+  assert.equal(actions,1);
+});
+
+test("a guarded Scene transition prepares the field before committing once", async () => {
+  const events = [];
+  const index = ["quest_select","quest_battle"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0,12),16),
+  }));
+  const select = {transition:{mode:"conditional",routes:[{condition:"ready",scene:"quest_battle"}]}};
+  const runtime = new SceneRuntime(core,{
+    checkEntry:() => ({ok:true}),
+    setLoading() {},
+    isCurrent:() => true,
+    prepare:async () => ({ok:true,value:{ready:new Set()}}),
+    dispose:async () => { events.push("dispose"); },
+    commit:() => { events.push("commit"); return {ok:true}; },
+    buttonData:reference => ({
+      "ui.button.begin":select,
+      "ui.button.revealed":{events:[{type:"show_scroll_group",group:"details"}]},
+    })[reference],
+    applyEvents:actions => { events.push(actions[0]?.group ?? "events"); return {ok:true}; },
+  }, async scene => ({ok:true,value:new TextEncoder().encode(JSON.stringify({
+    version:2,scene,assets:{bgm:{},se:{},background:{},animation:{},
+      ui:{image:{},button:scene === "quest_select" ? {begin:select} : {},"toggle button":{},window:{}}},
+    asset_order:scene === "quest_select" ? ["ui.button.begin"] : [],critical:[],prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes:index}).ok,true);
+  let ready = false;
+  assert.equal(runtime.registerCondition("ready", () => { events.push("condition"); return ready; }).ok,true);
+  assert.equal((await runtime.transition("quest_select","version",1)).ok,true);
+  events.length = 0;
+  assert.equal((await runtime.activate("ui.button.revealed",{
+    activationId:1,version:"version",generation:1,
+  })).ok,true);
+  assert.deepEqual(events,["details"]);
+  events.length = 0;
+  let captured;
+  let failField = false;
+  assert.equal(runtime.registerBinding(runtime.active,"ui.button.begin",async ({continueTransition}) => {
+    events.push("saved");
+    captured = continueTransition;
+    assert.equal((await runtime.transition("quest_battle","version",1)).ok,false);
+    const entered = await continueTransition("quest_battle", undefined, async (_scene, current) => {
+      assert.equal(current(),true);
+      assert.equal(runtime.active.scene,"quest_select");
+      events.push("stage");
+      if (failField) return {ok:false,error:"field unavailable"};
+      return {ok:true,value:{publish() { events.push("publish"); },dispose() {
+        assert.fail("The committed field was disposed");
+      }}};
+    });
+    assert.equal((await continueTransition("quest_battle")).ok,false);
+    return entered;
+  }).ok,true);
+  const deferred = await runtime.activate("ui.button.begin",{activationId:2,version:"version",generation:1});
+  assert.deepEqual(deferred,{ok:true,value:null});
+  assert.equal(runtime.active.scene,"quest_select");
+  assert.deepEqual(events,["events","saved","condition"]);
+  events.length = 0;
+  ready = true;
+  failField = true;
+  const failed = await runtime.activate("ui.button.begin",{activationId:3,version:"version",generation:1});
+  assert.equal(failed.error,"field unavailable");
+  assert.equal(runtime.active.scene,"quest_select");
+  assert.deepEqual(events,["events","saved","condition","stage","dispose"]);
+  events.length = 0;
+  failField = false;
+  const started = await runtime.activate("ui.button.begin",{activationId:4,version:"version",generation:1});
+  assert.equal(started.ok,true);
+  assert.equal(runtime.active.scene,"quest_battle");
+  assert.deepEqual(events,["events","saved","condition","stage","commit","publish"]);
+  assert.equal((await captured("quest_battle")).ok,false);
+});
+
+test("normal Scene navigation uses the authored destination without a business binding", async () => {
+  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"edit_quest_formation"}]}};
+  const scenes = ["edit_quest_formation", "home"].map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+  }));
+  let permitted = true;
+  const requests = [];
+  const runtime = new SceneRuntime(core, {
+    canTransition(name) {
+      requests.push(name);
+      return permitted ? {ok:true} : {ok:false, error:"Unsaved changes"};
+    },
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    prepare:() => ({ok:true, value:{ready:new Set()}}), commit:() => ({ok:true}),
+    applyEvents:() => ({ok:true}),
+  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+    version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
+      image:{}, button:scene === "home" ? {navigate:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:scene === "home" ? ["ui.button.navigate"] : [], critical:[], prefetch:[],
+  }))}));
+  assert.equal(runtime.setIndex({scenes}).ok, true);
+  assert.equal(runtime.registerCondition("ready", () => true).ok, true);
+  assert.equal((await runtime.transition("home", "version", 1)).ok, true);
+  permitted = false;
+  const activate = activationId => runtime.activate("ui.button.navigate", {activationId, version:"version", generation:1});
+  assert.equal((await activate(1)).error, "Unsaved changes");
+  assert.equal(runtime.active.scene, "home");
+  permitted = true;
+  assert.equal((await activate(2)).ok, true);
+  assert.equal(runtime.active.scene, "edit_quest_formation");
+  assert.deepEqual(requests, ["home", "edit_quest_formation", "edit_quest_formation"]);
+});
+
+test("an authored Quest entry returns to its origin when the deadline expires after the battle Scene commit", async () => {
+  const authorization = Symbol();
+  const names = ["loading", "quest_battle", "quest_select", "result_quest"];
+  const scenes = names.map(scene_name => ({
+    scene_name, scene_id:Number.parseInt(createHash("sha256").update(scene_name).digest("hex").slice(0, 12), 16),
+  }));
+  const button = {transition:{mode:"conditional", routes:[{condition:"ready", scene:"loading"}]}};
+  const events = [];
+  let now = 0;
+  let expireDuringBattleDraw = false;
+  const runtime = new SceneRuntime(core, {
+    checkEntry:() => ({ok:true}), setLoading() {}, isCurrent:() => true,
+    prepare:async scene => ({ok:true, value:{scene, ready:new Set()}}),
+    dispose() {},
+    commit({scene}, _previous, drawCurrent) {
+      events.push(scene.scene);
+      if (expireDuringBattleDraw && scene.scene === "quest_battle") {
+        now = 60_000;
+        return drawCurrent() ? {ok:true} : {ok:false,error:"Expired during draw"};
+      }
+      return {ok:true};
+    },
+    buttonData:() => button, applyEvents:() => ({ok:true}),
+  }, async scene => ({ok:true, value:new TextEncoder().encode(JSON.stringify({
+    version:2, scene, assets:{bgm:{}, se:{}, background:{}, animation:{}, ui:{
+      image:{}, button:scene === "quest_select" ? {begin:button} : {}, "toggle button":{}, window:{},
+    }}, asset_order:scene === "quest_select" ? ["ui.button.begin"] : [], critical:[], prefetch:[],
+  }))}), authorization);
+  assert.equal(runtime.setIndex({scenes}).ok, true);
+  assert.equal(runtime.registerCondition("ready", () => true).ok, true);
+  const enterScene = (name, stage) => runtime.transition(name, "version", 1, authorization, stage);
+  assert.equal((await enterScene("quest_select")).ok, true);
+  assert.equal((await enterScene("result_quest", () => ({ok:true}))).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await enterScene("loading")).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  const loadingStage = Object.assign(() => ({ok:true}), {
+    signal:new AbortController().signal, beforeDrawDeadline:() => true,
+  });
+  assert.equal((await enterScene("loading", loadingStage)).ok, true);
+  assert.equal((await enterScene("quest_battle")).code, "QUEST_SCENE_ENTRY_REQUIRED");
+  assert.equal((await runtime.transition("quest_select", "version", 1)).ok, false);
+  assert.equal((await enterScene("loading")).ok, false);
+  assert.equal((await enterScene("quest_select")).ok, true);
+  events.splice(0, events.length - 1);
+  const runAdmission = questAdmissionLoading({
+    runtime, enterScene, authorization, now:() => now, setStatus() {}, cancel() {},
+    schedule(callback, delay) { if (delay === 1000) { now += delay; callback(); } },
+    reportTimeout:failure => events.push(failure.code),
+  });
+  for (const activationId of [1, 2]) {
+    expireDuringBattleDraw = activationId === 2;
+    const origin = runtime.active;
+    assert.equal(runtime.registerBinding(origin, "ui.button.begin", ({continueTransition}) =>
+      runAdmission({origin, continueTransition, current:() => true, async prepare(admission) {
+        const entered = await enterScene("quest_battle", waitForQuestAdmissionStage(undefined, admission));
+        if (expireDuringBattleDraw) {
+          assert.equal(entered.ok, false);
+          assert.equal(runtime.active.scene, "loading");
+          return entered;
+        }
+        assert.equal(entered.ok, true);
+        now = 60_000;
+        admission.trackBattle(runtime.active);
+        assert.equal(admission.beforeDeadline(), false);
+        return {ok:false, error:"Deadline expired before clock activation"};
+      }})).ok, true);
+    const result = await runtime.activate("ui.button.begin", {activationId, version:"version", generation:1});
+    assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+    assert.equal(result.sceneRestored, true);
+    assert.equal(runtime.active.scene, "quest_select");
+    assert.deepEqual(events, ["quest_select", "loading", "quest_battle", "QUEST_LOADING_TIMEOUT", "quest_select"]);
+    events.splice(0, events.length - 1);
+    now = 0;
+  }
+});
+
+test("Quest loading preparation expires at the boundary before the first draw", async () => {
+  const origin = {scene:"quest_select"};
+  let now = 10;
+  const reported = [];
+  const runAdmission = questAdmissionLoading({
+    runtime:{active:origin}, now:() => now,
+    schedule() {}, cancel() {}, setStatus() {},
+    reportTimeout:failure => reported.push(failure.timeoutDetail),
+    enterScene(name, stage) {
+      assert.equal(name, "loading");
+      now += 60_000;
+      assert.equal(stage.beforeDrawDeadline(), false);
+      assert.equal(stage.signal.aborted, true);
+      return {ok:false, error:"Scene preparation expired"};
+    },
+  });
+  const result = await runAdmission({origin, current:() => true, prepare() {
+    assert.fail("Quest preparation started before the first draw");
+  }});
+  assert.equal(result.code, "QUEST_LOADING_TIMEOUT");
+  assert.deepEqual(reported, [{stage:"loading_scene_preparation", elapsed_ms:60_000,
+    timeout_ms:60_000, origin_scene:"quest_select"}]);
+});
+test("a registered Gacha action requires the current Gacha Scene and no JSON transition", async () => {
+  const draws = [];
+  let actions;
+  const runtime = {
+    active:{scene:"home"},
+    loadBindings(_registry, handlers) { actions = handlers; },
+  };
+  installOfflineSceneActions(runtime, {
+    current:() => true,
+    partyView:{saveParty:() => ({ok:true})},
+    drawGacha:code => { draws.push(code); return {ok:true}; },
+  });
+  runtime.registerOfflineSceneActions({});
+  const saveParty = actions.get("save_quest_party");
+  assert.equal(saveParty.scene,"edit_quest_formation");
+  assert.equal(actions.has("open_quest_party"),false);
+  assert.equal(actions.has("open_quest_select"),false);
+  assert.equal(actions.has("return_home"),false);
+  runtime.active = {scene:"quest_select"};
+  assert.equal((await saveParty.execute({})).ok,false);
+  runtime.active = {scene:"edit_quest_formation"};
+  assert.equal((await saveParty.execute({})).ok,true);
+  const action = actions.get("GACHA_NORMAL_10");
+  assert.equal(action.scene,"gacha");
+  assert.equal(action.sameScene,true);
+  assert.equal((await action.execute({})).ok,false);
+  runtime.active = {scene:"gacha"};
+  assert.equal((await action.execute({sceneOwnsTransition:true})).ok,false);
+  assert.deepEqual(draws,[]);
+  assert.equal((await action.execute({})).ok,true);
+  assert.deepEqual(draws,["GACHA_NORMAL_10"]);
+});
+
+test("invalidated Scene audio drops a late decode and is resolved on the next request", async () => {
+  const path = "./assets/audio/tap.hca";
+  const reference = "se.tap";
+  let complete;
+  let decodes = 0;
+  let disposed = 0;
+  const assets = {
+    trackAssetReads() {
+      const controller = new AbortController();
+      return {signal:controller.signal, paths:new Set([path]), finish() {}, cancel:() => controller.abort()};
+    },
+    audio() {
+      decodes++;
+      if (decodes === 1) return new Promise(resolve => { complete = resolve; });
+      return {hash:"new"};
+    },
+  };
+  const state = {scene:{assets:{se:{tap:{file:path}}}}, assets, audio:new Map(), ready:new Set()};
+  const first = prepareSceneAudio(state, reference);
+  await Promise.resolve();
+  assert.deepEqual(invalidateSceneAudio(state, "./assets/audio/other.hca"), []);
+  assert.deepEqual(invalidateSceneAudio(state, path), [reference]);
+  const next = prepareSceneAudio(state, reference);
+  complete({hash:"old", dispose:() => disposed++});
+  assert.equal(await first, undefined);
+  assert.equal((await next).hash, "new");
+  assert.equal(state.ready.has(reference), true);
+  assert.deepEqual([decodes, disposed], [2, 1]);
+});
+
+test("Scene audio uses explicit BGM selection and invalidates old effects after commit", async () => {
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}},
+    lost:false,setNodes(){},destroy(){}};
+  const calls = [];
+  let failPreparation = false;
+  let isInitialBgmCurrent;
+  let failInitialPlayback;
+  const reads = [];
+  let finishOld;
+  const old = new Promise(resolve => { finishOld = resolve; });
+  const assets = {audio: ({file}) => {
+    reads.push(file);
+    return file === "old" ? old : Promise.resolve({hash:file});
+  }};
+  const audio = {
+    transition: hash => calls.push(["commit", hash]),
+    async prepareBgmPlayback(resource) {
+      calls.push(["prepare", resource.hash]);
+      if (failPreparation) throw new Error("initial PCM unavailable");
+      return {hash: resource.hash, dispose() {}};
+    },
+    async play(resource, kind, prepared, isCurrent) {
+      assert.equal(prepared.hash, resource.hash);
+      calls.push([kind, resource.hash]);
+      if (kind === "bgm" && resource.hash === "old") {
+        isInitialBgmCurrent = isCurrent;
+        return new Promise((_resolve, reject) => { failInitialPlayback = reject; });
+      }
+      return {ok:true};
+    },
+  };
+  const errors = [];
+  const view = new SceneView(renderer, assets, {audio, onError:error => errors.push(error)});
+  const scene = {scene:"title", assets:{ui:{image:{},button:{},"toggle button":{},window:{}},animation:{},background:{},se:{},
+    bgm:{old:{file:"old"},new:{file:"new"}}}, asset_order:[],critical:[],prefetch:[]};
+  const initialDraws = [];
+  renderer.setNodes = nodes => initialDraws.push(nodes);
+  const animation = {ref:"animation.entry", pending:true, data:{se:"entry"},
+    animation:{evaluate:() => ({finished:true,nodes:[]})}};
+  const effects = [];
+  const presentation = view.presentation.bind(view);
+  const logic = view.logic.bind(view);
+  const playAudio = view.playAudio.bind(view);
+  view.presentation = state => {
+    const visible = presentation(state);
+    if (state.order.includes(animation)) visible.set(animation.ref, true);
+    return visible;
+  };
+  view.logic = (state, method, ...args) => method === "animationTime" && args[0] === animation.ref
+    ? {first:true,seconds:0} : logic(state, method, ...args);
+  view.playAudio = (_state, reference) => effects.push([reference, calls.at(-1)]);
+  const expired = await view.prepare(scene, {});
+  expired.value.order.push(animation);
+  assert.equal(view.commit(expired.value, null, () => false).ok, false);
+  assert.equal(view.current, null);
+  assert.equal(initialDraws.length, 2);
+  assert.deepEqual(initialDraws.at(-1), []);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(effects, []);
+  await view.dispose(expired.value);
+  const implicit = await view.prepare(scene, {});
+  implicit.value.order.push(animation);
+  assert.equal(implicit.ok, true, implicit.error);
+  assert.equal(view.commit(implicit.value).ok, true);
+  assert.deepEqual(calls, [["commit",null]]);
+  assert.deepEqual(effects, [["se.entry",["commit",null]]]);
+  implicit.value.order.pop();
+  Object.assign(view, {presentation, logic, playAudio});
+  assert.deepEqual(reads, []);
+  const older = view.switchBgm("old");
+  assert.equal((await view.switchBgm("new")).ok, true);
+  assert.deepEqual(reads, ["old","new"]);
+  finishOld({hash:"old"});
+  assert.equal((await older).ok, false);
+  assert.equal((await view.switchBgm("unknown")).ok, false);
+  const explicit = await view.prepare(scene, {}, {bgm:"old"});
+  assert.equal(explicit.ok, true, explicit.error);
+  assert.deepEqual(calls, [["commit",null],["prepare","new"],["bgm","new"],["prepare","old"]]);
+  assert.equal(view.commit(explicit.value).ok, true);
+  assert.equal(isInitialBgmCurrent(),true);
+  assert.deepEqual(calls.slice(-2), [["commit","old"],["bgm","old"]]);
+  const replacement = await view.prepare(scene, {}, {bgm:"new"});
+  const current = view.current;
+  const audioCount = calls.length;
+  const drawErrors = ["new render failed", "previous render failed"];
+  renderer.setNodes = () => { if (drawErrors.length) throw new Error(drawErrors.shift()); };
+  const failedCommit = view.commit(replacement.value);
+  assert.match(failedCommit.error, /new render failed\n.*previous render failed/);
+  assert.equal(view.current,current);
+  assert.equal(calls.length,audioCount);
+  await view.dispose(replacement.value);
+  failPreparation = true;
+  const required = await view.prepare({...scene,critical:["bgm.new"]}, {}, {bgm:"new"});
+  assert.equal(required.code,"SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.equal(required.scene,scene.scene);
+  assert.equal(required.reference,"bgm.new");
+  assert.equal(required.path,scene.assets.bgm.new.file);
+  assert.match(required.exception.message,/initial PCM unavailable/);
+  assert.equal(view.current,current);
+  assert.deepEqual(calls.at(-1),["prepare","new"]);
+  const optional = await view.prepare(scene, {}, {bgm:"new"});
+  assert.equal(optional.ok,true);
+  assert.equal(optional.value.selectedBgm,null);
+  assert.match(optional.value.bgmError.message,/initial PCM unavailable/);
+  await view.dispose(optional.value);
+
+  const sceneWithEffect = {...scene, assets:{...scene.assets, se:{tap:{file:"tap"}}}};
+  const effectScene = await view.prepare(sceneWithEffect, {});
+  assert.equal(view.commit(effectScene.value).ok, true);
+  assert.equal(isInitialBgmCurrent(),false);
+  failInitialPlayback(new Error("Obsolete BGM playback failure"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(errors,[]);
+  let startEffect;
+  const admitted = new Promise(resolve => { startEffect = resolve; });
+  let finishEffect;
+  audio.play = async (_resource, kind, _prepared, isCurrent) => {
+    assert.equal(kind,"se");
+    startEffect(isCurrent);
+    await new Promise(resolve => { finishEffect = resolve; });
+  };
+  const effect = view.playAudio(effectScene.value,"se.tap","se");
+  const isEffectCurrent = await admitted;
+  assert.equal(isEffectCurrent(),true);
+  const next = await view.prepare(scene, {});
+  assert.equal(view.commit(next.value).ok,true);
+  assert.equal(isEffectCurrent(),false);
+  finishEffect();
+  await effect;
+});
+
+test("Scene invalidation reloads only visuals that read the affected asset", async () => {
+  const path = "./assets/ui/changed.png";
+  const otherPath = "./assets/ui/retained.png";
+  const readPaths = new WeakMap();
+  const decoded = [];
+  const assets = {
+    assetEvents:new EventTarget(),
+    trackAssetReads() {
+      const controller = new AbortController();
+      const paths = new Set();
+      readPaths.set(controller.signal, paths);
+      return {signal:controller.signal, paths, finish() {}, cancel:() => controller.abort()};
+    },
+    async image(data, {signal}) {
+      readPaths.get(signal).add(data.file);
+      const image = {width:16,height:16,closed:false,close() { this.closed = true; }};
+      decoded.push({path:data.file,image});
+      return image;
+    },
+  };
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}},lost:false,
+    prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
+  const view = new SceneView(renderer, assets);
+  const button = file => ({px:0,py:0,sx:1,sy:1,rotate:0,state:Object.fromEntries(
+    ["idle","on push"].map(key => [key,{file,uv:{u0:0,v0:0,u1:1,v1:1}}]))});
+  const refs = ["ui.button.changed","ui.button.retained"];
+  const scene = {assets:{ui:{button:{changed:button(path),retained:button(otherPath)}},
+    animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  try {
+    const prepared = await view.prepare(scene,{});
+    assert.equal(prepared.ok,true);
+    assert.equal(view.commit(prepared.value).ok,true);
+    const previous = [...decoded];
+    const event = new Event("asset_invalidated");
+    event.detail = {path};
+    assets.assetEvents.dispatchEvent(event);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(view.current,prepared.value);
+    assert.deepEqual(decoded.slice(previous.length).map(entry => entry.path),[path,path]);
+    assert.ok(previous.every(entry => entry.image.closed === (entry.path === path)));
+    assert.ok(view.buttonData(refs[0]));
+    assert.ok(view.buttonData(refs[1]));
+  } finally {
+    view.destroy();
+  }
+});
+
+test("Scene drawing keeps animated parts between their neighboring sprite layers", async () => {
+  const renderer = {canvas:{addEventListener(){}, removeEventListener(){}}, lost:false,
+    prepareImages(){}, release(){}, setNodes(nodes) { this.nodes = nodes; }, destroy(){}};
+  const image = name => ({name, width:16, height:16, close(){}});
+  const parts = [image("part-a"), image("part-b")];
+  const view = new SceneView(renderer, {
+    image: async ({file}) => image(file),
+    animation: async () => ({
+      images:parts,
+      evaluate:() => ({finished:true, nodes:parts.map((image, index) => ({
+        image, matrix:[1,0,0,1,index * 2.5,0],
+      }))}),
+      dispose(){},
+    }),
+  });
+  const placement = {px:10, py:20, sx:2, sy:1, rotate:0};
+  const references = ["ui.image.below", "animation.center", "ui.image.above"];
+  const scene = {assets:{ui:{image:{below:{...placement, file:"below"}, above:{...placement, file:"above"}}},
+    animation:{center:placement}, background:{}, bgm:{}, se:{}}, asset_order:references, critical:references,
+    scroll_groups:{list:{px:0, py:0, width:100, height:80, scroll_x:true, scroll_y:false,
+      members:references}}};
+  try {
+    const prepared = await view.prepare(scene, {});
+    assert.equal(prepared.ok, true, prepared.error);
+    assert.equal(view.commit(prepared.value).ok, true);
+    assert.equal(view.scroll("list", 3, 0).ok, true);
+    assert.deepEqual(renderer.nodes.map(node => node.image.name), ["below", "part-a", "part-b", "above"]);
+    assert.deepEqual(renderer.nodes.map(node => node.matrix[4]), [7, 7, 12, 7]);
+    assert.deepEqual(renderer.nodes.map(node => node.clip),
+      Array(4).fill({x:-50, y:-40, width:100, height:80}));
+  } finally {
+    view.destroy();
+  }
+});
+
+test("Rust Scene models update sprite state while JS retains image handles", async () => {
+  const renderer={canvas:{addEventListener(){},removeEventListener(){}},lost:false,
+    prepareImages(){},release(){},setNodes(nodes){this.nodes=nodes;},destroy(){}};
+  const imageHandle = () => ({width:16,height:16,close(){}});
+  const reads = [];
+  let finishHiddenImage, failHiddenImage;
+  let discardedIdle = 0;
+  const assets={async image(data) {
+    reads.push(data.file);
+    if (data.file === "./assets/ui/hidden-idle.png")
+      return {...imageHandle(),close() { discardedIdle++; }};
+    if (data.file === "./assets/ui/hidden-pressed.png")
+      return new Promise((resolve, reject) => { finishHiddenImage = resolve; failHiddenImage = reject; });
+    return imageHandle();
+  }};
+  const view=new SceneView(renderer,assets);
+  const toggle=defaults=>({px:0,py:0,sx:1,sy:1,rotate:0,default:defaults,group:"choice",
+    state:{on:{uv:{u0:0,v0:0,u1:1,v1:1}},off:{uv:{u0:0,v0:0,u1:1,v1:1}}}});
+  const refs=["ui.toggle button.a","ui.toggle button.b"];
+  const revealed = "ui.button.revealed";
+  const sprite = {uv:{u0:0,v0:0,u1:1,v1:1}};
+  const a = {...toggle("on"),events:[{type:"show",asset:{
+    group:"button",name:"revealed",layer:2,critical:false,prefetch:false,
+    data:{px:80,py:0,sx:2,sy:0.5,rotate:0,state:{idle:sprite,"on push":sprite}},
+  }}]};
+  const b = {...toggle("off"),events:[{type:"show",asset:{
+    group:"button",name:"hidden",layer:3,critical:true,prefetch:false,
+    data:{px:0,py:0,sx:1,sy:1,rotate:0,state:{
+      idle:{...sprite,file:"./assets/ui/hidden-idle.png"},
+      "on push":{...sprite,file:"./assets/ui/hidden-pressed.png"},
+    }},
+  }}]};
+  const scene={assets:{ui:{"toggle button":{a,b}},animation:{},background:{},bgm:{},se:{}},asset_order:refs,critical:refs};
+  const prepared=await view.prepare(scene,{});
+  assert.equal(prepared.ok,true);
+  assert.equal(view.commit(prepared.value).ok,true);
+  await view.current.models.get(revealed).pending;
+  assert.equal(view.buttonData(revealed).sx,2);
+  assert.deepEqual(renderer.nodes.find(node=>node.ref===revealed).matrix,[2,0,0,0.5,80,0]);
+  assert.equal(reads.includes("./assets/ui/hidden-idle.png"),false);
+  const model=view.current.models.get(refs[1]), image=model.states.get("on").image;
+  const missing = view.toggle(refs[1]);
+  await new Promise(resolve => setImmediate(resolve));
+  const exception = new Error("pressed sprite unavailable");
+  failHiddenImage(exception);
+  const failure = await missing;
+  assert.equal(failure.code,"SCENE_ASSET_LOAD_FAILED");
+  assert.match(failure.error,/ui\.button\.hidden.*pressed sprite unavailable/);
+  assert.equal(failure.reference, "ui.button.hidden");
+  assert.equal(failure.path, "./assets/ui/hidden-pressed.png");
+  assert.equal(failure.exception, exception);
+  assert.equal(discardedIdle,1);
+  assert.equal(view.current.models.get("ui.button.hidden").states.size,0);
+  assert.equal(view.current.models.get(refs[0]).on,true);
+  let activationCurrent = true;
+  const toggleOn = view.toggle(refs[1], () => activationCurrent);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(view.current.models.get(refs[0]).on,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),false);
+  activationCurrent = false;
+  finishHiddenImage(imageHandle());
+  assert.equal((await toggleOn).ok,false);
+  assert.equal(view.current.models.get(refs[0]).on,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),false);
+  assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
+  assert.equal((await view.toggle(refs[1])).ok,false);
+  assert.equal(view.setButtonEnabled(refs[1],true).ok,true);
+  assert.equal((await view.toggle(refs[1])).value,true);
+  assert.equal(renderer.nodes.some(node => node.ref === "ui.button.hidden"),true);
+  assert.equal(view.current.models.get(refs[0]).on,false);
+  assert.equal(view.buttonData(revealed),undefined);
+  assert.equal(renderer.nodes[1].image,image);
+  assert.equal(view.setButtonEnabled(refs[1],false).ok,true);
+  assert.equal(renderer.nodes[1].interactive,false);
+  const displayed = view.current;
+  let released = 0;
+  const candidate = {image:async()=>({width:16,height:16,close(){released++;}})};
+  const required = {...scene,critical:[refs[0]]};
+  assert.equal((await view.validateCritical(required,candidate)).ok,true);
+  assert.equal(released,2);
+  candidate.image=async()=>{throw new Error("candidate image missing");};
+  assert.match((await view.validateCritical(required,candidate)).error,/candidate image missing/);
+  assert.equal(view.current,displayed);
+  const preview = new SceneView(renderer, candidate, {requireVisibleAssets:true});
+  const incomplete = await preview.prepare({...scene, scene:"scene_downloading", critical:[]}, {});
+  assert.equal(incomplete.code, "SCENE_REQUIRED_ASSET_UNAVAILABLE");
+  assert.match(incomplete.error, /candidate image missing/);
+  assert.equal(preview.current, null);
+  preview.input.destroy();
+  await view.dispose(view.current);
+  await view.dispose(view.current);
+  assert.equal(view.isDistributionCurrent({}),true);
+  view.destroy();
+  assert.equal(view.isDistributionCurrent({}),false);
+  assert.equal(view.isCurrent({}),false);
+  view.destroy();
+});
+
+test("a title commit fades from black and redraws keep the same animation", () => {
+  const events = [];
+  const renderer = {canvas:{addEventListener(){},removeEventListener(){}}, setNodes(){}, destroy(){}};
+  const titleFade = {animate(frames, options) {
+    events.push([frames, options]);
+    return {cancel() { events.push("cancel"); }};
+  }};
+  const view = new SceneView(renderer, {}, {titleFade, onCommit:name => events.push(name)});
+  view.refresh = () => renderer.setNodes([]);
+  view.dispose = () => {};
+  const state = name => ({scene:{scene:name}, models:new Map(), videos:new Map()});
+  assert.equal(view.commit(state("title")).ok, true);
+  view.refresh();
+  assert.deepEqual(events, [[[{opacity:1}, {opacity:0}], {duration:500, easing:"linear"}], "title"]);
+  assert.equal(view.commit(state("home")).ok, true);
+  assert.deepEqual(events.slice(2), ["cancel", "home"]);
+  view.destroy();
+});
+
+test("the initial title commits before its deadline and rejects late draws", t => {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "performance");
+  t.after(() => Object.defineProperty(globalThis, "performance", saved));
+  let now = 2500;
+  Object.defineProperty(globalThis, "performance", {configurable:true, value:{now:() => now}});
+  for (const elapsed of [4999, 5000, 5001]) {
+    const controller = new AbortController();
+    const title = titlePreparation(controller, () => {});
+    title.start();
+    now += elapsed;
+    assert.equal(title.stage.beforeDrawDeadline(), elapsed < 5000);
+    if (elapsed < 5000) {
+      title.stage().value.publish();
+      now += 10000;
+      assert.equal(title.check(), undefined);
+    } else assert.equal(title.check().startupCode, "TITLE_PREPARE_TIMEOUT");
+    assert.equal(controller.signal.aborted, elapsed >= 5000);
+    title.stop();
+  }
+});
+
+test("startup recovery stays available when storage initialization is unavailable",async()=>{
+  const names=["window","document","navigator","location"];
+  const previous=new Map(names.map(name=>[name,Object.getOwnPropertyDescriptor(globalThis,name)]));
+  const elements=new Map();let reloads=0;
+  const element=id=>{
+    if(!elements.has(id))elements.set(id,{hidden:true,disabled:false,textContent:"",handlers:{},
+      addEventListener(name,fn){this.handlers[name]=fn;},removeAttribute(name){delete this[name];}});
+    return elements.get(id);
+  };
+  try {
+    for(const [name,value] of Object.entries({window:{isSecureContext:false},navigator:{},
+      document:{querySelector:element,addEventListener(){},removeEventListener(){}},location:{reload(){reloads++;}}}))
+      Object.defineProperty(globalThis,name,{value,configurable:true});
+    await import("../web/app.js");await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(element("#recovery").hidden,false);
+    assert.match(element("#message").textContent,/HTTPS/);
+    assert.equal(element("#redownload").disabled,true);
+    const settings = element("#asset-settings");
+    settings.showModal = () => { settings.open = true; };
+    element("#recovery-open-settings").handlers.click();
+    assert.equal(settings.open,true);
+    assert.equal(element("#settings-distribution-repair").disabled,true);
+    const credits = element("#credits");
+    credits.showModal = () => { credits.open = true; };
+    element("#settings-credits").handlers.click();
+    assert.equal(credits.open,true);
+    await new Promise(resolve=>setImmediate(resolve));
+    element("#reload").handlers.click();assert.equal(reloads,1);
+  } finally {
+    for(const [name,descriptor] of previous){
+      if(descriptor)Object.defineProperty(globalThis,name,descriptor);else delete globalThis[name];
+    }
+  }
+});

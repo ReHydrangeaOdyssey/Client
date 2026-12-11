@@ -1,0 +1,65 @@
+import {boundary, ok} from "../../shared/io.js";
+import {confirmCriticalSceneBindings} from "../../scene/startup/critical-assets.js";
+import {decodeCriticalSceneBindings} from "../../scene/scene-schema.js";
+import {CHARACTER_FALLBACK} from "./asset-source.js";
+
+export async function prepareStartupGameData({
+  gameAssets, files, readScene, wasm, recoveryAssets, hasSource, networkOnly,
+  pendingDeletion, firstConnection, signal, startupDownloadCancel, onProgress,
+  onVerifiedInitial,
+}) {
+  let initiallyPrepared = null;
+  if (!pendingDeletion) {
+    const attempt = await boundary(() => gameAssets.prepareCharacterFallback(
+      files.find(entry => entry.path === CHARACTER_FALLBACK.slice(2)),
+      {redownload: networkOnly, signal, onInitial() { startupDownloadCancel.hidden = false; }},
+    ));
+    const fallback = attempt.ok ? attempt.value : attempt;
+    signal.throwIfAborted();
+    if (!fallback.ok) return Object.assign(fallback, {
+      path:fallback.path ?? CHARACTER_FALLBACK,
+      startupCode:"CHARACTER_FALLBACK_LOAD_FAILED",
+      startupMessage:"キャラクター表示に必要な代替画像を読み込めませんでした。",
+    });
+    const firstGameData = hasSource &&
+      (networkOnly || !startupDownloadCancel.hidden || await gameAssets.needsInitialGameData());
+    if (firstGameData) startupDownloadCancel.hidden = false;
+    initiallyPrepared = firstGameData
+      ? await gameAssets.prepare({redownload:networkOnly, signal, onProgress})
+      : null;
+    signal.throwIfAborted();
+    startupDownloadCancel.hidden = true;
+    const publication = initiallyPrepared?.publication;
+    if (firstConnection) {
+      if (initiallyPrepared?.ok === false) return {...initiallyPrepared, setup:true};
+      if (publication && publication.stored !== publication.total) return {ok:false, setup:true, publication};
+    }
+    if (initiallyPrepared?.ok && (!publication || publication.stored === publication.total))
+      await onVerifiedInitial?.();
+    const checked = await checkSavedTitle(readScene, wasm, recoveryAssets, signal);
+    if (!checked.ok) {
+      const initialTitlePending = initiallyPrepared?.ok !== false &&
+        (!publication || publication.stored === publication.total);
+      return {...checked, setup:firstConnection, initialTitlePending, publication};
+    }
+  }
+  return ok(initiallyPrepared);
+}
+
+export async function checkSavedTitle(readScene, wasm, assets, signal) {
+  signal?.throwIfAborted();
+  const title = await readScene("title", signal);
+  signal?.throwIfAborted();
+  if (!title.ok) {
+    const startupCode = title.kind === "invalid_published_data" ? "PUBLISHED_SCENE_INVALID"
+      : title.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED";
+    return {...title, startupCode, startupMessage:"タイトルの画面データを確認できませんでした。"};
+  }
+  const schema = decodeCriticalSceneBindings(wasm, title.value, "title");
+  if (!schema.ok) return {...schema, startupCode:"SCENE_DATA_INVALID", path:"./assets/scene/title.json",
+    startupMessage:"タイトルの画面データに問題があります。"};
+  const bindings = schema.value;
+  const checked = bindings.ok ? await confirmCriticalSceneBindings(bindings.value, assets, signal) : bindings;
+  return checked.ok ? checked : {...checked, startupCode:checked.code,
+    startupMessage:"タイトルに必要な素材を確認できませんでした。起動エラーの詳細を確認してください。"};
+}

@@ -1,0 +1,143 @@
+use reorsg_client::ui::view::View;
+use serde_json::{Value, json};
+
+fn scene() -> Value {
+    let toggle = |default| json!({"px":0,"py":0,"sx":1,"sy":1,"rotate":0,"default":default,"group":"choice"});
+    json!({"assets":{"ui":{"toggle button":{"a":toggle("on"),"b":toggle("off")}},"animation":{},"background":{},"bgm":{},"se":{}},"asset_order":["ui.toggle button.a","ui.toggle button.b"],"scroll_groups":{"list":{"px":0,"py":0,"width":100,"height":80,"scroll_x":true,"scroll_y":false,"members":[]}}})
+}
+#[test]
+fn exclusive_toggles_and_scroll_events_are_atomic() {
+    let mut definition = scene();
+    let reference = "ui.toggle button.a";
+    definition["scroll_groups"]["list"]["members"] = json!([reference]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    assert_eq!(
+        state
+            .call("toggle", &json!(["ui.toggle button.b"]))
+            .unwrap(),
+        true
+    );
+    assert_eq!(
+        state
+            .call("sprite", &json!(["ui.toggle button.a", null]))
+            .unwrap()["key"],
+        "off"
+    );
+    state.call("scroll", &json!(["list", 7, 8])).unwrap();
+    let snapshot = state.call("snapshot", &json!([])).unwrap();
+    assert_eq!(snapshot["groups"][0][1]["x"], json!(7.0));
+    assert_eq!(snapshot["groups"][0][1]["y"], 0);
+    let first = json!({"matrix":[1,0,0,1,12.5,3],"clip":null});
+    let second = json!({"matrix":[1,0,0,1,-0.25,5]});
+    let batch = state
+        .call("scrollNodes", &json!([reference, [first, second]]))
+        .unwrap();
+    assert_eq!(
+        batch,
+        json!([
+            state
+                .call("scrollNode", &json!([reference, first]))
+                .unwrap(),
+            state
+                .call("scrollNode", &json!([reference, second]))
+                .unwrap()
+        ])
+    );
+    assert!(state.call("events",&json!([[{"type":"hide_scroll_group","group":"list"},{"type":"hide_scroll_group","group":"missing"}]])).is_err());
+    assert_eq!(
+        state.call("snapshot", &json!([])).unwrap()["overrides"],
+        json!({})
+    );
+    state
+        .call(
+            "events",
+            &json!([[{"type":"hide_scroll_group","group":"list"}]]),
+        )
+        .unwrap();
+    assert_eq!(
+        state.call("visibility", &json!([])).unwrap()["groupVisibility"],
+        json!([["list", false]])
+    );
+}
+#[test]
+fn toggle_only_waits_for_critical_assets_that_become_visible() {
+    let mut definition = scene();
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
+        {"type":"show","asset":{"group":"image","name":"child","layer":2,
+            "critical":true,"prefetch":false,"data":{"px":0,"py":0,"sx":2,"sy":0.5,"rotate":0}}}
+    ]);
+    definition["scroll_groups"]["list"]["members"] = json!(["ui.image.child"]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    let button = json!(["ui.toggle button.b"]);
+    assert_eq!(
+        state.call("togglePlan", &button).unwrap(),
+        json!(["ui.image.child"])
+    );
+    state
+        .call(
+            "events",
+            &json!([[{"type":"hide_scroll_group","group":"list"}]]),
+        )
+        .unwrap();
+    assert_eq!(state.call("togglePlan", &button).unwrap(), json!([]));
+    assert_eq!(state.call("toggle", &button).unwrap(), true);
+}
+
+#[test]
+fn scene_load_plan_keeps_prefetch_separate_from_first_display_requirements() {
+    let mut definition = scene();
+    definition["assets"]["ui"]["toggle button"]["b"]["events"] = json!([
+        {"type":"show","asset":{"group":"image","name":"hidden","layer":2,
+            "critical":false,"prefetch":true,"data":{"px":0,"py":0,"sx":1,"sy":1,"rotate":0}}}
+    ]);
+    let mut state = View::default();
+    state.call("initialize", &json!([definition])).unwrap();
+    let a = "ui.toggle button.a";
+    let b = "ui.toggle button.b";
+    let hidden = "ui.image.hidden";
+    let bgm = "bgm.theme";
+    let se = "se.prefetched";
+    let input = json!({"critical":[a, a], "prefetch":[b, se]});
+
+    let normal = state
+        .call("loadPlan", &json!([input, bgm, false, false]))
+        .unwrap();
+    assert_eq!(normal["required"], json!([a]));
+    assert_eq!(normal["models"], json!([hidden, a, b]));
+    assert_eq!(normal["audio"], json!([se, bgm]));
+
+    let validation = state
+        .call("loadPlan", &json!([input, bgm, true, false]))
+        .unwrap();
+    assert_eq!(validation["required"], json!([a]));
+    assert_eq!(validation["models"], json!([a]));
+    assert_eq!(validation["audio"], json!([]));
+
+    let preview = state
+        .call("loadPlan", &json!([input, bgm, false, true]))
+        .unwrap();
+    assert_eq!(preview["required"], json!([a, b, bgm]));
+    assert_eq!(preview["models"], json!([a, b]));
+    assert_eq!(preview["groupVisibility"], json!([["list", true]]));
+    assert_eq!(preview["audio"], json!([bgm]));
+}
+
+#[test]
+fn animation_clock_starts_at_first_visible_evaluation() {
+    let mut state = View::default();
+    state.call("initialize", &json!([scene()])).unwrap();
+    assert_eq!(
+        state
+            .call("animationTime", &json!(["animation.test", 1000]))
+            .unwrap(),
+        json!({"first":true,"seconds":0.0})
+    );
+    assert_eq!(
+        state
+            .call("animationTime", &json!(["animation.test", 1250]))
+            .unwrap(),
+        json!({"first":false,"seconds":0.25})
+    );
+}

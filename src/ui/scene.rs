@@ -1,0 +1,581 @@
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const SCENE_VERSION: u32 = 2;
+pub const MAX_SCENE_ID: u64 = (1_u64 << 48) - 1;
+const MAX_ASSETS: usize = 1000;
+const MAX_ASSET_DEPTH: usize = 8;
+const MAX_SCENE_NAME_BYTES: usize = 120;
+
+pub fn valid_name(name: &str) -> bool {
+    name != "scene_index"
+        && name.len() <= MAX_SCENE_NAME_BYTES
+        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+}
+
+pub fn online_formation_entry_block(
+    name: &str,
+    connected: bool,
+    online: bool,
+) -> Option<&'static str> {
+    if !matches!(name, "edit_arena_formation" | "edit_guild_formation") {
+        return None;
+    }
+    if !connected {
+        return Some("ONLINE_FORMATION_LOGIN_REQUIRED");
+    }
+    (!online).then_some("ONLINE_FORMATION_CONNECTION_REQUIRED")
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scene {
+    pub version: u32,
+    pub scene: String,
+    pub assets: Assets,
+    pub asset_order: Vec<String>,
+    pub critical: Vec<String>,
+    pub prefetch: Vec<String>,
+    #[serde(default)]
+    pub scroll_groups: BTreeMap<String, Value>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Assets {
+    pub bgm: BTreeMap<String, Value>,
+    pub se: BTreeMap<String, Value>,
+    pub background: BTreeMap<String, Value>,
+    pub ui: Ui,
+    pub animation: BTreeMap<String, Value>,
+}
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ui {
+    pub image: BTreeMap<String, Value>,
+    pub button: BTreeMap<String, Value>,
+    #[serde(rename = "toggle button")]
+    pub toggle: BTreeMap<String, Value>,
+    pub window: BTreeMap<String, Value>,
+}
+#[derive(Clone, Deserialize)]
+#[serde(tag = "mode", rename_all = "lowercase", deny_unknown_fields)]
+pub enum Transition {
+    Normal { scene: String },
+    Conditional { routes: Vec<Route> },
+}
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub condition: String,
+    pub scene: String,
+}
+
+impl Scene {
+    fn remove_title_gameplay_buttons(&mut self) -> Result<(), String> {
+        if self.scene != "title" {
+            return Ok(());
+        }
+        let original_order =
+            title_order_with_event_assets(&self.asset_order, &self.assets.ui.toggle);
+        let mut removed = BTreeSet::new();
+        self.assets.ui.button.retain(|name, button| {
+            let targets_gameplay = title_gameplay_button(button);
+            if targets_gameplay {
+                removed.insert(format!("ui.button.{name}"));
+            }
+            !targets_gameplay
+        });
+        for toggle in self.assets.ui.toggle.values_mut() {
+            remove_title_gameplay_events(toggle, &mut removed);
+        }
+        for toggle in self.assets.ui.toggle.values_mut() {
+            remove_title_gameplay_hide_events(toggle, &removed);
+        }
+        for references in [
+            &mut self.asset_order,
+            &mut self.critical,
+            &mut self.prefetch,
+        ] {
+            references.retain(|reference| !removed.contains(reference));
+        }
+        for group in self.scroll_groups.values_mut() {
+            if let Some(members) = group["members"].as_array_mut() {
+                members
+                    .retain(|member| !member.as_str().is_some_and(|name| removed.contains(name)));
+            }
+        }
+        if !removed.is_empty() {
+            let order = original_order.ok_or("Invalid child layer")?;
+            let layers = order
+                .into_iter()
+                .filter(|reference| !removed.contains(reference))
+                .enumerate()
+                .map(|(layer, reference)| (reference, layer))
+                .collect();
+            for toggle in self.assets.ui.toggle.values_mut() {
+                update_title_event_layers(toggle, &layers);
+            }
+        }
+        Ok(())
+    }
+
+    pub fn parse(text: &str, expected_name: &str) -> Result<Self, String> {
+        Self::from_json_value(
+            crate::serialization::json::parse_value(text)?,
+            expected_name,
+        )
+    }
+
+    pub(crate) fn from_json_value(value: Value, expected_name: &str) -> Result<Self, String> {
+        let mut scene: Self = serde_json::from_value(value).map_err(|error| error.to_string())?;
+        if scene.version != SCENE_VERSION
+            || !valid_name(&scene.scene)
+            || scene.scene != expected_name
+        {
+            return Err("scene version or name mismatch".into());
+        }
+        scene.validate_references()?;
+        scene.remove_title_gameplay_buttons()?;
+        Ok(scene)
+    }
+    pub fn entries(&self) -> BTreeMap<String, &Value> {
+        let mut entries = BTreeMap::new();
+        for (prefix, map) in [
+            ("ui.image", &self.assets.ui.image),
+            ("ui.button", &self.assets.ui.button),
+            ("ui.toggle button", &self.assets.ui.toggle),
+            ("ui.window", &self.assets.ui.window),
+            ("animation", &self.assets.animation),
+        ] {
+            for (name, value) in map {
+                entries.insert(format!("{prefix}.{name}"), value);
+            }
+        }
+        entries
+    }
+
+    pub fn dictionary_asset_paths(&self) -> Result<BTreeSet<&str>, &'static str> {
+        let mut paths = BTreeSet::new();
+        let entries = self.entries();
+        for entry in entries
+            .values()
+            .copied()
+            .chain(self.assets.background.values())
+            .chain(self.assets.bgm.values())
+            .chain(self.assets.se.values())
+        {
+            collect_dictionary_asset_paths(entry, &mut paths, 0)?;
+        }
+        Ok(paths)
+    }
+    fn validate_references(&self) -> Result<(), String> {
+        for (name, entry) in &self.assets.bgm {
+            let path = entry["file"]
+                .as_str()
+                .and_then(|file| file.strip_prefix("./assets/"));
+            if !path.is_some_and(crate::assets::browser_policy::safe_asset) {
+                return Err(format!("Invalid Scene BGM path: bgm.{name}"));
+            }
+        }
+        let entries = self.entries();
+        let order: BTreeSet<_> = self.asset_order.iter().collect();
+        if entries.len() > MAX_ASSETS
+            || order.len() != self.asset_order.len()
+            || order.len() != entries.len()
+            || order.iter().any(|key| !entries.contains_key(*key))
+        {
+            return Err("asset_order must contain each normal asset exactly once".into());
+        }
+        for list in [&self.critical, &self.prefetch] {
+            let mut all_entries = entries.clone();
+            for (prefix, map) in [
+                ("bgm", &self.assets.bgm),
+                ("se", &self.assets.se),
+                ("background", &self.assets.background),
+            ] {
+                for (name, value) in map {
+                    all_entries.insert(format!("{prefix}.{name}"), value);
+                }
+            }
+            let unique: BTreeSet<_> = list.iter().collect();
+            if unique.len() != list.len() || list.iter().any(|key| !all_entries.contains_key(key)) {
+                return Err("invalid critical/prefetch reference".into());
+            }
+        }
+        self.button_transitions()?;
+        Ok(())
+    }
+
+    pub(crate) fn button_transitions(&self) -> Result<Vec<(String, Transition)>, String> {
+        let mut transitions = Vec::new();
+        for (name, button) in &self.assets.ui.button {
+            collect_button_transition(name, button, &mut transitions)?;
+        }
+        for toggle in self.assets.ui.toggle.values() {
+            collect_shown_transitions(toggle, 0, &mut transitions)?;
+        }
+        Ok(transitions)
+    }
+}
+
+fn title_gameplay_button(button: &Value) -> bool {
+    let gameplay_destination = |scene: &Value| {
+        matches!(
+            scene.as_str(),
+            Some(
+                "home"
+                    | "gacha"
+                    | "unit"
+                    | "unit_list"
+                    | "unit_enhance"
+                    | "edit_quest_formation"
+                    | "edit_arena_formation"
+                    | "edit_guild_formation"
+                    | "quest_select"
+                    | "loading"
+                    | "quest_battle"
+                    | "result_quest"
+            )
+        )
+    };
+    let transition = &button["transition"];
+    gameplay_destination(&transition["scene"])
+        || transition["routes"].as_array().is_some_and(|routes| {
+            routes
+                .iter()
+                .any(|route| gameplay_destination(&route["scene"]))
+        })
+}
+
+fn title_event_reference(asset: &Value) -> Option<String> {
+    let group = asset["group"].as_str()?;
+    let name = asset["name"].as_str()?;
+    Some(if group == "animation" {
+        format!("animation.{name}")
+    } else {
+        format!("ui.{group}.{name}")
+    })
+}
+
+fn title_order_with_event_assets(
+    roots: &[String],
+    toggles: &BTreeMap<String, Value>,
+) -> Option<Vec<String>> {
+    fn collect(toggle: &Value, layers: &mut BTreeMap<usize, String>) -> Option<()> {
+        for event in toggle["events"].as_array().into_iter().flatten() {
+            if event["type"] != "show" {
+                continue;
+            }
+            let asset = &event["asset"];
+            let layer = usize::try_from(asset["layer"].as_u64()?).ok()?;
+            if layers
+                .insert(layer, title_event_reference(asset)?)
+                .is_some()
+            {
+                return None;
+            }
+            if asset["group"] == "toggle button" {
+                collect(&asset["data"], layers)?;
+            }
+        }
+        Some(())
+    }
+    let mut layers = BTreeMap::new();
+    for toggle in toggles.values() {
+        collect(toggle, &mut layers)?;
+    }
+    let mut order = roots.to_vec();
+    for (layer, reference) in layers {
+        if layer > order.len() {
+            return None;
+        }
+        order.insert(layer, reference);
+    }
+    Some(order)
+}
+
+fn update_title_event_layers(toggle: &mut Value, layers: &BTreeMap<String, usize>) {
+    for event in toggle["events"].as_array_mut().into_iter().flatten() {
+        if event["type"] != "show" {
+            continue;
+        }
+        let asset = &mut event["asset"];
+        if let Some(layer) =
+            title_event_reference(asset).and_then(|reference| layers.get(&reference))
+        {
+            // A surviving asset's new layer is its rank among surviving assets.
+            asset["layer"] = serde_json::json!(layer);
+        }
+        if asset["group"] == "toggle button" {
+            update_title_event_layers(&mut asset["data"], layers);
+        }
+    }
+}
+
+fn remove_title_gameplay_events(toggle: &mut Value, removed: &mut BTreeSet<String>) {
+    let Some(events) = toggle.get_mut("events").and_then(Value::as_array_mut) else {
+        return;
+    };
+    events.retain_mut(|event| match event["type"].as_str() {
+        Some("show")
+            if event["asset"]["group"] == "button"
+                && title_gameplay_button(&event["asset"]["data"]) =>
+        {
+            if let Some(name) = event["asset"]["name"].as_str() {
+                removed.insert(format!("ui.button.{name}"));
+            }
+            false
+        }
+        Some("show") if event["asset"]["group"] == "toggle button" => {
+            remove_title_gameplay_events(&mut event["asset"]["data"], removed);
+            true
+        }
+        _ => true,
+    });
+}
+
+fn remove_title_gameplay_hide_events(toggle: &mut Value, removed: &BTreeSet<String>) {
+    let Some(events) = toggle.get_mut("events").and_then(Value::as_array_mut) else {
+        return;
+    };
+    events.retain_mut(|event| match event["type"].as_str() {
+        Some("hide") => !event["target"]
+            .as_str()
+            .is_some_and(|target| removed.contains(target)),
+        Some("show") if event["asset"]["group"] == "toggle button" => {
+            remove_title_gameplay_hide_events(&mut event["asset"]["data"], removed);
+            true
+        }
+        _ => true,
+    });
+}
+
+fn collect_button_transition(
+    name: &str,
+    button: &Value,
+    transitions: &mut Vec<(String, Transition)>,
+) -> Result<(), String> {
+    if button.get("action").is_some() {
+        return Err(format!("ui.button.{name}: Scene v52 has no action key"));
+    }
+    if let Some(value) = button.get("transition") {
+        let transition: Transition = serde_json::from_value(value.clone())
+            .map_err(|error| format!("ui.button.{name}: {error}"))?;
+        transition
+            .validate()
+            .map_err(|error| format!("ui.button.{name}: {error}"))?;
+        transitions.push((format!("ui.button.{name}"), transition));
+    }
+    Ok(())
+}
+
+fn shown_assets(entry: &Value) -> impl Iterator<Item = &Value> {
+    entry["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|event| event["type"] == "show")
+        .map(|event| &event["asset"])
+}
+
+fn collect_shown_transitions(
+    toggle: &Value,
+    depth: usize,
+    transitions: &mut Vec<(String, Transition)>,
+) -> Result<(), String> {
+    for asset in shown_assets(toggle) {
+        if depth == MAX_ASSET_DEPTH {
+            return Err("Invalid nested asset reference".into());
+        }
+        match asset["group"].as_str() {
+            Some("button") => {
+                let name = asset["name"].as_str().ok_or("Invalid nested asset name")?;
+                collect_button_transition(name, &asset["data"], transitions)?;
+            }
+            Some("toggle button") => {
+                collect_shown_transitions(&asset["data"], depth + 1, transitions)?
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn insert_dictionary_asset_path<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
+    for path in [entry["file"].as_str(), entry["source"]["plist"].as_str()]
+        .into_iter()
+        .flatten()
+    {
+        paths.insert(path);
+    }
+}
+
+pub(super) fn collect_placed_dictionary_paths<'a>(entry: &'a Value, paths: &mut BTreeSet<&'a str>) {
+    insert_dictionary_asset_path(entry, paths);
+    if let Some(states) = entry["state"].as_object() {
+        for state in states.values() {
+            insert_dictionary_asset_path(state, paths);
+        }
+    }
+    if let Some(textures) = entry["embedded_textures"].as_array() {
+        paths.extend(
+            textures
+                .iter()
+                .filter_map(|texture| texture["plist"].as_str()),
+        );
+    }
+}
+
+fn collect_dictionary_asset_paths<'a>(
+    entry: &'a Value,
+    paths: &mut BTreeSet<&'a str>,
+    depth: usize,
+) -> Result<(), &'static str> {
+    if depth > MAX_ASSET_DEPTH {
+        return Err("Invalid nested asset reference");
+    }
+    collect_placed_dictionary_paths(entry, paths);
+    for asset in shown_assets(entry) {
+        collect_dictionary_asset_paths(&asset["data"], paths, depth + 1)?;
+    }
+    Ok(())
+}
+
+pub fn select_bgm(registry: &Value, requested: Option<&str>) -> Result<Value, &'static str> {
+    let registry = registry.as_object().ok_or("Invalid Scene BGM registry")?;
+    match requested {
+        Some(name) if registry.contains_key(name) => Ok(serde_json::json!(format!("bgm.{name}"))),
+        Some(_) => Err("Unknown Scene BGM registration"),
+        None if registry.len() == 1 => Ok(serde_json::json!(format!(
+            "bgm.{}",
+            registry.keys().next().ok_or("Invalid Scene BGM registry")?
+        ))),
+        None => Ok(Value::Null),
+    }
+}
+
+impl Transition {
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::Normal { scene } if valid_name(scene) => Ok(()),
+            Self::Conditional { routes } => {
+                const MAX_ROUTES: usize = 64;
+                const MAX_CONDITION_BYTES: usize = 128;
+                let mut names = BTreeSet::new();
+                if routes.is_empty() || routes.len() > MAX_ROUTES {
+                    return Err("invalid routes".into());
+                }
+                for route in routes {
+                    if !valid_name(&route.scene)
+                        || route.condition.is_empty()
+                        || route.condition.len() > MAX_CONDITION_BYTES
+                        || !route
+                            .condition
+                            .bytes()
+                            .all(|c| c.is_ascii_alphabetic() || c == b'_')
+                        || !names.insert(&route.condition)
+                    {
+                        return Err("invalid conditional route".into());
+                    }
+                }
+                Ok(())
+            }
+            _ => Err("invalid scene destination".into()),
+        }
+    }
+    pub fn resolve(&self, conditions: &BTreeMap<String, bool>) -> Result<Option<String>, String> {
+        self.validate()?;
+        match self {
+            Self::Normal { scene } => Ok(Some(scene.clone())),
+            Self::Conditional { routes } => {
+                for route in routes {
+                    let active = *conditions
+                        .get(&route.condition)
+                        .ok_or_else(|| format!("unbound condition: {}", route.condition))?;
+                    if active {
+                        return Ok(Some(route.scene.clone()));
+                    }
+                }
+                Ok(None)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Ticket {
+    pub request: u64,
+    pub version: String,
+    pub generation: u64,
+    pub scene: String,
+}
+
+#[derive(Default)]
+pub struct SceneController {
+    serial: u64,
+    active: Option<Scene>,
+    pending: Option<Ticket>,
+}
+impl SceneController {
+    pub fn active(&self) -> Option<&Scene> {
+        self.active.as_ref()
+    }
+    pub fn pending(&self) -> Option<&Ticket> {
+        self.pending.as_ref()
+    }
+    pub fn begin(
+        &mut self,
+        scene: String,
+        version: String,
+        generation: u64,
+    ) -> Result<Ticket, String> {
+        if self.pending.is_some() {
+            return Err("scene transition already pending".into());
+        }
+        if !valid_name(&scene) || version.is_empty() {
+            return Err("invalid transition identity".into());
+        }
+        self.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or("transition serial overflow")?;
+        let ticket = Ticket {
+            request: self.serial,
+            version,
+            generation,
+            scene,
+        };
+        self.pending = Some(ticket.clone());
+        Ok(ticket)
+    }
+    pub fn commit(
+        &mut self,
+        ticket: &Ticket,
+        prepared: Scene,
+        ready: &BTreeSet<String>,
+    ) -> Result<(), String> {
+        if self.pending.as_ref() != Some(ticket) {
+            return Err("stale scene completion".into());
+        }
+        if prepared.scene != ticket.scene
+            || prepared.critical.iter().any(|key| !ready.contains(key))
+        {
+            return Err("SceneReady is false".into());
+        }
+        self.active = Some(prepared);
+        self.pending = None;
+        Ok(())
+    }
+    pub fn fail(&mut self, ticket: &Ticket) -> bool {
+        if self.pending.as_ref() == Some(ticket) {
+            self.pending = None;
+            true
+        } else {
+            false
+        }
+    }
+}

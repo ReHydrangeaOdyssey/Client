@@ -1,0 +1,245 @@
+import {rustCore} from "../../shared/rust-core.js";
+import {boundary, isClientBuildTrial, requireNormalClientStorage} from "../../shared/io.js";
+import {reportError} from "../../shared/error-log.js";
+import "../../build-state.js";
+
+export const ASSET_STORAGE_WRITE_LOCKS = Object.freeze(["asset-storage-owner", "asset-storage-io"]);
+export const QUEST_RUN_LOCK = "reorsg-quest-run";
+export const QUEST_IDLE_ASSET_WRITE_LOCKS = Object.freeze([QUEST_RUN_LOCK, ...ASSET_STORAGE_WRITE_LOCKS]);
+export const OFFLINE_SAVE_CHANNEL = "reorsg-offline-save";
+
+function notifyOfflineSave() {
+  if (typeof BroadcastChannel !== "function") return;
+  let channel;
+  try {
+    channel = new BroadcastChannel(OFFLINE_SAVE_CHANNEL);
+    channel.postMessage(null);
+  } catch (exception) {
+    reportError("OFFLINE_SAVE_NOTIFICATION_FAILED", {component:"storage", operation:"notify_commit", exception});
+  } finally {
+    channel?.close();
+  }
+}
+
+export function deletionPolicy(method,...args) {
+  const result=JSON.parse(rustCore().local_deletion(method,JSON.stringify(args)));
+  if(!result.ok)throw new Error(result.error);
+  return result.value;
+}
+const ASSET_WRITER_STORE = "asset_writer_state";
+const WRITER_UNINITIALIZED = "asset-writer-store-uninitialized";
+const IMPORT_JOBS = "asset_import_jobs";
+const IMPORT_ITEMS = "asset_import_items";
+const IMPORT_BATCHES = "asset_import_batches";
+const ASSET_REPAIR_OPERATIONS = "asset_repair_operations";
+const ASSET_VERIFICATION = "asset_verification";
+const OFFLINE_DATABASE_VERSION = 9;
+
+export async function requireBuildWritesAllowed() {
+  requireNormalClientStorage();
+  if (typeof indexedDB === "undefined" || !globalThis.navigator?.serviceWorker?.controller) return;
+  if ((await reorsgClientBuildState()).pending)
+    throw Object.assign(new Error("Clientの更新を確認するまで保存できません。"), {supportCode:"CLIENT_BUILD_UPDATE_PENDING"});
+}
+
+function openDatabase({existingOnly = false} = {}) {
+  existingOnly ||= isClientBuildTrial();
+  return new Promise((resolve,reject)=>{
+    const request=existingOnly ? indexedDB.open("reorsg-offline") : indexedDB.open("reorsg-offline",OFFLINE_DATABASE_VERSION);
+    request.onupgradeneeded=event=>{
+      if (existingOnly) {
+        request.transaction.abort();
+        return;
+      }
+      const db=request.result;
+      if (event.oldVersion === 0) db.createObjectStore("quest");
+      if (event.oldVersion < 2) {
+        db.createObjectStore(ASSET_WRITER_STORE);
+        request.transaction.objectStore("quest").put(true, WRITER_UNINITIALIZED);
+      }
+      if (event.oldVersion < 3) {
+        db.createObjectStore(IMPORT_JOBS);
+        db.createObjectStore(IMPORT_ITEMS).createIndex("job_source", ["job_id", "source_index"], {unique: true});
+        db.createObjectStore(IMPORT_BATCHES);
+      }
+      if (event.oldVersion < 4)
+        request.transaction.objectStore(IMPORT_BATCHES).createIndex("job", "job_id", {unique: true});
+      if (event.oldVersion < 5) db.createObjectStore(ASSET_VERIFICATION);
+      if (event.oldVersion < 6) {
+        request.transaction.objectStore(IMPORT_JOBS).createIndex("status", "status");
+        request.transaction.objectStore(IMPORT_ITEMS).createIndex("job_state", ["job_id", "state"]);
+      }
+      if (event.oldVersion < 7)
+        request.transaction.objectStore(IMPORT_ITEMS).createIndex("job", "job_id");
+      if (event.oldVersion < 8)
+        request.transaction.objectStore(IMPORT_ITEMS).createIndex("state", "state");
+      if (event.oldVersion < 9)
+        db.createObjectStore(ASSET_REPAIR_OPERATIONS).createIndex("operation", "operation_id");
+    };
+    request.onerror=()=>reject(request.error);
+    request.onblocked=()=>reject(new Error("別の画面で保存状態を変更しています。"));
+    request.onsuccess=()=>{
+      const db=request.result;
+      if (existingOnly && db.version !== OFFLINE_DATABASE_VERSION) {
+        db.close();
+        reject(new Error("保存データのデータベースVersionを確認できません。"));
+        return;
+      }
+      db.onversionchange=()=>db.close();
+      resolve(db);
+    };
+  });
+}
+// IDB callbacks must schedule all reads and writes without awaiting OPFS.
+export async function assetImportTransaction(work, write = false, verificationOnly = false) {
+  if (write) await requireBuildWritesAllowed();
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const stores = verificationOnly ? [ASSET_VERIFICATION]
+      : [IMPORT_JOBS, IMPORT_ITEMS, IMPORT_BATCHES, ASSET_REPAIR_OPERATIONS, "quest", ASSET_VERIFICATION];
+    const tx = db.transaction(stores, write ? "readwrite" : "readonly");
+    let answer, failure;
+    const handle = callback => event => {
+      try {
+        callback(event);
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材取込記録の保存が中断されました。")); };
+    const verification = tx.objectStore(ASSET_VERIFICATION);
+    const complete = value => { answer = value; };
+    handle(() => work(verificationOnly ? {verification, handle, complete} : {
+      jobs: tx.objectStore(IMPORT_JOBS),
+      items: tx.objectStore(IMPORT_ITEMS),
+      batches: tx.objectStore(IMPORT_BATCHES),
+      repairs: tx.objectStore(ASSET_REPAIR_OPERATIONS),
+      counters: tx.objectStore("quest"),
+      verification,
+      handle,
+      complete,
+    }))();
+  });
+}
+export async function assetWriterTransaction(change, write = false) {
+  if (write) requireNormalClientStorage();
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([ASSET_WRITER_STORE, "quest"], write ? "readwrite" : "readonly");
+    const store = tx.objectStore(ASSET_WRITER_STORE);
+    const quest = tx.objectStore("quest");
+    const owner = store.get("owner");
+    const initialized = quest.get(WRITER_UNINITIALIZED);
+    let pending = 2;
+    let answer, failure;
+    const ready = () => {
+      if (--pending) return;
+      try {
+        const result = change(owner.result, initialized.result === true);
+        answer = result.answer;
+        if (write && Object.hasOwn(result, "owner")) {
+          store.put(result.owner, "owner");
+          if (initialized.result === true) quest.put(false, WRITER_UNINITIALIZED);
+        }
+      } catch (error) {
+        failure = error;
+        tx.abort();
+      }
+    };
+    owner.onsuccess = initialized.onsuccess = ready;
+    tx.oncomplete = () => { db.close(); resolve(answer); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("素材書込み記録の保存が中断されました。")); };
+  });
+}
+export function canReserveLocalIds(previous, count) {
+  // The last reserved ID is previous + count and must remain a safe integer.
+  return Number.isSafeInteger(previous) && previous >= 0 && previous <= Number.MAX_SAFE_INTEGER - count;
+}
+
+export async function allocateLocalId(kind) {
+  requireNormalClientStorage();
+  if (!["import_id", "operation_id", "generation_id"].includes(kind))
+    throw new Error("Invalid local ID kind");
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("quest", "readwrite");
+    const store = tx.objectStore("quest");
+    const key = "local-id:" + kind;
+    const read = store.get(key);
+    let id;
+    let failure;
+    read.onsuccess = () => {
+      const previous = read.result === undefined ? 0 : read.result;
+      if (!canReserveLocalIds(previous, 1)) {
+        failure = new Error("Invalid or exhausted local ID counter");
+        tx.abort();
+        return;
+      }
+      // The next ID is the last committed ID plus one.
+      id = previous + 1;
+      store.put(id, key);
+    };
+    tx.oncomplete = () => { db.close(); resolve(id); };
+    tx.onabort = () => { db.close(); reject(failure ?? tx.error ?? new Error("Local ID allocation aborted")); };
+  });
+}
+// The callback is synchronous: state, deletion generation and journal share one IDB transaction.
+export async function offlineTransaction(change,write=false,{existingOnly = false} = {}) {
+  if (write && existingOnly) throw new Error("Read-only verification cannot write saved data");
+  if (write) await requireBuildWritesAllowed();
+  const db=await openDatabase({existingOnly});
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction("quest",write?"readwrite":"readonly"),store=tx.objectStore("quest");
+    const stateRequest=store.get("state"),controlRequest=store.get("deletion-control"),
+      economyRequest=store.get("economy-initialized");
+    let count=0,answer,error,changed=false;
+    const ready=()=>{
+      if(++count!==3)return;
+      try{
+        if(controlRequest.result===null)throw new Error("削除管理情報が破損しています。");
+        if(stateRequest.result===null)throw new Error("経済正本が破損しています。");
+        const control=controlRequest.result===undefined?deletionPolicy("initial"):controlRequest.result;
+        const result=change(stateRequest.result,control,economyRequest.result);
+        answer=result.answer;
+        if(write){
+          const changedState=Object.hasOwn(result,"state");
+          const changedControl=Object.hasOwn(result,"control");
+          if(changedState)store.put(result.state,"state");
+          if(changedControl)store.put(result.control,"deletion-control");
+          if(result.economyInitialized===true)store.put(true,"economy-initialized");
+          changed=changedState||changedControl;
+        }
+      }catch(failure){error=failure;tx.abort();}
+    };
+    stateRequest.onsuccess=ready;controlRequest.onsuccess=ready;economyRequest.onsuccess=ready;
+    tx.oncomplete=()=>{
+      db.close();
+      resolve(answer);
+      if(changed)notifyOfflineSave();
+    };
+    tx.onabort=()=>{db.close();reject(error??tx.error??new Error("保存が中断されました。"));};
+    tx.onerror=()=>{error??=tx.error;};
+  });
+}
+export async function generation() {
+  return offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,null)}));
+}
+export async function withLocks(names,work,{wait=false}={}) {
+  if(!navigator.locks)throw Object.assign(new Error("排他保存に対応したブラウザーが必要です。"), {supportCode:"STORAGE_LOCK_UNAVAILABLE"});
+  const next=index=>index===names.length?work():navigator.locks.request(names[index],
+    wait ? {mode:"exclusive"} : {mode:"exclusive",ifAvailable:true},lock=>{
+    if(!lock)throw Object.assign(new Error("他の操作が実行中です。完了後に再試行してください。"), {supportCode:"STORAGE_BUSY"});
+    return next(index+1);
+  });
+  return next(0);
+}
+export async function guardedWrite(expected,work,names=ASSET_STORAGE_WRITE_LOCKS) {
+  const result=await boundary(()=>withLocks(names,async()=>{
+    await requireBuildWritesAllowed();
+    await offlineTransaction((_state,control)=>({answer:deletionPolicy("guard",control,expected)}));
+    return work();
+  }));
+  return result.ok?result.value:result;
+}

@@ -1,0 +1,231 @@
+import core from "./wasm-core.mjs";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import test from "node:test";
+import {parseExportJson, pose, prepareArmaturePose, easing, hitTiming, multiply, multiplyBatch} from "../web/graphics/animation/sprite-animation.js";
+import {parseWidgets, prepareWidgetPose, widgetPose} from "../web/graphics/animation/widget-animation.js";
+import {base64, parsePlist} from "../web/graphics/atlas/plist.js";
+import {dictionaryPaths} from "../web/scene/scene-assets.js";
+import {AnimationDependencies, confirmAnimationFiles, decodeAnimation, describeDisplayModel} from "../web/graphics/animation-assets.js";
+import {SceneAssets} from "../web/scene/scene-assets.js";
+import {confirmPlistSpriteFiles} from "../web/graphics/atlas/plist-sprite.js";
+
+test("batched affine composition exactly matches individual WASM calls", () => {
+  let seed = 12345;
+  function coefficient() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32 * 12 - 6;
+  }
+  const pairs = Array.from({length:256}, () =>
+    Array.from({length:2}, () => Array.from({length:6}, coefficient)));
+  assert.deepEqual(multiplyBatch(pairs), pairs.map(([parent, local]) => multiply(parent, local)));
+});
+
+test("plist startup preflight checks the canonical external texture before decoding", async () => {
+  // Binary plist containing one frame, hero, with metadata.textureFileName = Texture.PNG.
+  const plist = Buffer.from("YnBsaXN0MDDSAQIDClZmcmFtZXNYbWV0YWRhdGHRBAVUaGVyb9IGBwgJVWZyYW1lWnNvdXJjZVNpemVZezAsMCw0LDh9V3sxMCwxMn3RCwxfEA90ZXh0dXJlRmlsZU5hbWVbVGV4dHVyZS5QTkcIDRQdICUqMDtFTVBiAAAAAAAAAQEAAAAAAAAADQAAAAAAAAAAAAAAAAAAAG4=", "base64");
+  const source = {type:"plist_sprite", plist:"./assets/atlas/Hero.PLIST", sprite:"hero"};
+  const assets = {
+    async bytes(path) {
+      assert.equal(path, source.plist);
+      return {bytes:plist};
+    },
+    async canonicalAssetPath(path, extension) {
+      if (path === "atlas/Texture.PNG") {
+        assert.equal(extension, "png");
+        return "atlas/texture.png";
+      }
+    },
+    async file(path) { assert.equal(path, "./assets/atlas/texture.png"); throw new Error("texture missing"); },
+  };
+  await assert.rejects(confirmPlistSpriteFiles(source, assets), {assetPath:"./assets/atlas/texture.png"});
+});
+
+const fixture = () => ({armature_data:[{name:"body",bone_data:[
+  {name:"child",parent:"root",x:10,display_data:[{name:"child.png"}]},
+  {name:"root",x:100,display_data:[{name:"root.png"}]},
+]}],animation_data:[{name:"body",mov_data:[{name:"walk",dr:10,mov_bone_data:[
+  {name:"root",frame_data:[{fi:0,x:0},{fi:10,x:100}]},
+]}]}]});
+const parse = value => parseExportJson(new TextEncoder().encode(JSON.stringify(value)));
+
+test("Rust animation assets select unique frames and apply pivot and UV corrections", async () => {
+  const deps = new AnimationDependencies("./assets/test.ExportJson",{});
+  const image = {width:100,height:40};
+  deps.registerAtlas("./assets/test.plist",{frames:new Map([["Hero.PNG",{}]]),async sprite(){return image;}});
+  assert.equal(await deps.sprite("hero"),image);
+  deps.registerAtlas("./assets/other.plist",{frames:new Map([["hero.jpg",{}]])});
+  await assert.rejects(deps.sprite("hero"),/Ambiguous animation sprite/);
+  const result = JSON.parse(core.animation_assets("geometry",JSON.stringify([[1,0,0,1,10,20],100,40,0,1,0.25])));
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.value.matrix,[1,0,0,1,60,0]);
+  assert.equal(result.value.geometry.patches[0].u1,0.25);
+
+  const source = {...fixture(),config_file_path:[]};
+  const bytes = new TextEncoder().encode(JSON.stringify(source));
+  const decoded = [];
+  const closed = [];
+  const checked = [];
+  const modelAssets = {
+    bytes: async () => ({bytes, hash:"a".repeat(64)}),
+    paths: async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    file: async path => { checked.push(path); },
+    image: async ({file}) => {
+      decoded.push(file);
+      return {width:100,height:40,close(){closed.push(file);}};
+    },
+  };
+  const animation = {file:"./assets/models/test.ExportJson", key:"walk"};
+  await confirmAnimationFiles(animation, modelAssets);
+  assert.deepEqual(checked.sort(), ["./assets/models/child.png","./assets/models/root.png"]);
+  assert.deepEqual(decoded, []);
+  await assert.rejects(confirmAnimationFiles(animation, {...modelAssets,
+    file: async path => { if (path.endsWith("/root.png")) throw new Error("texture not installed"); },
+  }), {assetPath:"./assets/models/root.png"});
+  const length = bytes => {
+    const encoded = Buffer.alloc(8);
+    encoded.writeBigUInt64BE(BigInt(bytes.length));
+    return Buffer.concat([encoded, bytes]);
+  };
+  const framed = Buffer.concat([Buffer.from("structure-model-v1"),length(Buffer.from("client.exportjson.v1")),
+    Buffer.from([0,0,0,1]),length(Buffer.from("exportjson")),length(bytes)]);
+  assert.deepEqual(await describeDisplayModel("./assets/models/test.ExportJson",modelAssets),
+    {fingerprint:"a".repeat(64),structureSha256:createHash("sha256").update(framed).digest("hex"),armatures:["body"]});
+  assert.deepEqual(decoded.sort(),["./assets/models/child.png","./assets/models/root.png"]);
+  assert.deepEqual(closed.sort(),decoded);
+  await assert.rejects(decodeAnimation({
+    file:"./assets/models/test.ExportJson",key:"walk",armatureName:"body",fingerprint:"b".repeat(64),
+  },modelAssets),{name:"StaleDisplayModelError"});
+  await assert.rejects(describeDisplayModel("./assets/models/test.ExportJson",
+    {...modelAssets,paths:async () => []}),/Unresolved animation image/);
+});
+
+test("Rust armatures preserve draw order and the selected effect timing", async () => {
+  const model = parse(fixture()), body = model.armatures.get("body");
+  assert.deepEqual(body.ordered.map(b => b.name), ["root","child"]);
+  const result = pose(body, body.movements.get("walk"), 5 / 60);
+  assert.deepEqual(result.draw.map(d => d.bone.name), ["child","root"]);
+  assert.equal(result.draw[0].matrix[4], 160);
+  assert.equal(result.draw[1].matrix[4], 150);
+  assert.equal(result.draw[0].display, body.bones.get("child").displays[0]);
+  assert.equal(result.finished, false);
+  const end = pose(body, body.movements.get("walk"), 1);
+  assert.equal(end.finished, true);
+  assert.equal(end.draw[1].matrix[4], 190);
+  const prepared = prepareArmaturePose(body, body.movements.get("walk"));
+  try {
+    for (const elapsed of [0, 5 / 60, 0.1 + 0.2, 1]) {
+      assert.deepEqual(prepared.evaluate(elapsed), pose(body, body.movements.get("walk"), elapsed));
+    }
+  } finally { prepared.dispose(); }
+  const effect=fixture();
+  effect.animation_data[0].mov_data=[{name:"blank",dr:12},{name:"span",dr:6},{name:"span_flip"}];
+  const parsed=parse(effect).armatures.get("body");
+  assert.equal(parsed.movements.get("span_flip").duration,1);
+  assert.deepEqual(hitTiming(parsed),{start:Math.fround(12*Math.fround(1/60)),span:Math.fround(6*Math.fround(1/60)),spanFlip:0});
+  effect.animation_data[0].mov_data[0].dr=-1;
+  const negative=parse(effect).armatures.get("body");
+  assert.equal(negative.movements.get("blank").duration,1);
+  assert.throws(()=>hitTiming(negative),/Invalid hit-delay movement duration/);
+  const timed = fixture();
+  timed.armature_data.push({...timed.armature_data[0],name:"effect"});
+  timed.animation_data[0].mov_data.push({name:"blank",dr:120});
+  timed.animation_data.push({name:"effect",mov_data:[
+    {name:"action",dr:8},{name:"blank",dr:12},{name:"span_repeat",dr:15},
+  ]});
+  timed.config_file_path = [];
+  const source = new SceneAssets();
+  const path = "./assets/models/test.ExportJson";
+  const hash = "a".repeat(64);
+  source.bytes = async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed)), hash,
+    path:path.slice("./assets/".length)});
+  source.paths = async extension => extension === "png" ? ["models/root.png","models/child.png"] : [];
+  source.image = async () => { throw new Error("Missing dependency"); };
+  await assert.rejects(source.animation({file:path, key:"action", armatureName:"effect"}), /Missing dependency/);
+  assert.equal(source.useValidation(path, hash, "scene_animation").state, "unavailable");
+  source.image = async () => ({width:10,height:10,close(){}});
+  const animation = await source.animation({file:path, key:"action", armatureName:"effect"});
+  try {
+    assert.equal(source.useValidation(path, hash, "scene_animation").state, "usable");
+    assert.deepEqual(animation.hitMovements,[
+      {name:"action",sourceDuration:8},{name:"blank",sourceDuration:12},{name:"span_repeat",sourceDuration:15},
+    ]);
+    assert.equal(animation.hitTiming().start,Math.fround(12*Math.fround(1/60)));
+  } finally { animation.dispose(); }
+  const controller = new AbortController();
+  let images = 0;
+  let closed = 0;
+  await assert.rejects(decodeAnimation({file:"./assets/models/test.ExportJson",
+    key:"action", armatureName:"effect", signal:controller.signal}, {
+    bytes:async () => ({bytes:new TextEncoder().encode(JSON.stringify(timed))}),
+    paths:async extension => extension === "png" ? ["models/root.png","models/child.png"] : [],
+    image:async () => {
+      images++;
+      controller.abort();
+      return {width:10,height:10,close() { closed++; }};
+    },
+  }), {name:"AbortError"});
+  assert.deepEqual([images, closed], [1, 1]);
+});
+
+test("Rust parsing rejects cycles and duplicate frames before publication", () => {
+  const cyclic = fixture(); cyclic.armature_data[0].bone_data[1].parent = "child";
+  assert.throws(() => parse(cyclic), /Cyclic/);
+  const duplicate = fixture(); duplicate.animation_data[0].mov_data[0].mov_bone_data[0].frame_data[1].fi = 0;
+  assert.throws(() => parse(duplicate), /Duplicate/);
+  assert.equal(easing(4,0.5),0.25);
+  assert.equal(easing(6,0.5),0.5);
+  assert.equal(easing(99,0.3),0.3);
+});
+
+test("Rust widgets preserve node identity, interpolation and parent opacity", () => {
+  const root = {designWidth:200,designHeight:100,widgetTree:{classname:"Panel",
+    options:{width:200,height:100,x:100,y:50,opacity:128},children:[{classname:"LoadingBar",
+      options:{name:"bar",width:100,height:20,x:10,y:20,percent:50,opacity:128}}]},
+    animation:{actionlist:[{name:"fill",unittime:0.1,actionnodelist:[{name:"bar",
+      actionframelist:[{frameid:0,positionx:10},{frameid:10,positionx:30}]}]}]}};
+  const model = parseWidgets(root), node = model.nodes[1];
+  node.sprite = Object.create({width:100,height:20});
+  assert.equal(node.parent, model.tree);
+  assert.equal(model.actions.get("fill").tracks.has(node), true);
+  const result = widgetPose(model, model.actions.get("fill"), 0.5);
+  assert.equal(result.draw[0].node, node);
+  assert.equal(result.draw[0].fraction, 0.5);
+  assert.deepEqual(result.draw[0].matrix, [0.5,0,0,1,-80,-30]);
+  assert.ok(Math.abs(result.draw[0].tint[3] - (128/255)**2) < 1e-12);
+  assert.equal(result.finished, false);
+  const prepared = prepareWidgetPose(model, model.actions.get("fill"));
+  try {
+    for (const elapsed of [0, 0.1 + 0.2, 0.49999999999999994, 0.5, 1, 10]) {
+      assert.deepEqual(prepared.evaluate(elapsed), widgetPose(model, model.actions.get("fill"), elapsed));
+    }
+  } finally {
+    prepared.dispose();
+    prepared.dispose();
+  }
+  root.widgetTree.children.push(structuredClone(root.widgetTree.children[0]));
+  assert.throws(() => parseWidgets(root), /ambiguous/);
+});
+
+test("Rust plist adapters decode binary values and atlas geometry", () => {
+  const bytes = new Uint8Array(43), view = new DataView(bytes.buffer);
+  bytes.set(new TextEncoder().encode("bplist00")); bytes.set([0x51,97,8],8);
+  bytes[17] = 1; bytes[18] = 1; view.setBigUint64(19,1n); view.setBigUint64(35,10n);
+  assert.equal(parsePlist(bytes.buffer), "a");
+  assert.deepEqual(base64("AAEC/w=="), Uint8Array.of(0,1,2,255));
+  const parsed = JSON.parse(core.animation("atlasFrames", JSON.stringify([{hero:{frame:"{0,0,4,8}",sourceSize:"{10,12}"}}])));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.value[0][1].ox, 3);
+  assert.equal(parsed.value[0][1].oy, 2);
+});
+
+test("asset adapters expose validated paths and resolve texture dependencies", async () => {
+  assert.deepEqual([...dictionaryPaths({"hero.png":{path:"character/hero.png",paths:{}}},"png")],["character/hero.png"]);
+  assert.throws(() => dictionaryPaths({"hero.png":{path:"scene/hero.png",paths:{}}},"png"), /Invalid/);
+  const deps = new AnimationDependencies("./assets/unit/animation/unit.ExportJson",{
+    async paths(ext) { return ext === "png" ? ["unit/textures/hero.png"] : []; },
+  });
+  await deps.initialize();
+  assert.equal(deps.resolve("hero.png"),"./assets/unit/textures/hero.png");
+  deps.dispose();
+});

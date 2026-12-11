@@ -1,0 +1,530 @@
+const status = document.querySelector("#boot-status");
+const progress = document.querySelector("#boot-progress");
+const retry = document.querySelector("#boot-retry");
+const install = document.querySelector("#boot-install");
+const installCancel = document.querySelector("#boot-install-cancel");
+const usePrepared = document.querySelector("#boot-use-prepared");
+const repair = document.querySelector("#boot-repair");
+const replacementApply = document.querySelector("#boot-replacement-apply");
+const questRecovery = document.querySelector("#boot-quest-recovery");
+const questRewards = document.querySelector("#boot-quest-rewards");
+const questAction = document.querySelector("#boot-quest-action");
+const BOOTSTRAP_PROTOCOL = 1;
+const STARTUP_UPDATE_CHECK_TIMEOUT_MS = 2500;
+const BOOTSTRAP_RECOVERY_TIMEOUT_MS = 15_000;
+const requestedRecovery = new URL(location.href).searchParams.get("repair");
+let replacement = null;
+let initialAcquisitionPending = true;
+let initialDownload = null;
+let initialPrepared = null;
+const errorLog = import("./shared/error-log.js").then(log => {
+  log.startErrorLog();
+  document.querySelector("[data-error-log-download]").hidden = false;
+  return log;
+}).catch(() => {
+  document.querySelector("[data-error-log-status]").textContent = "エラーログを利用できませんでした。";
+  return null;
+});
+
+function reportBootFailure(operation, failure, build) {
+  void errorLog.then(log => log?.reportError("BOOTSTRAP_FAILED", {
+    component:"bootstrap", operation, exception:failure.exception ?? (failure instanceof Error ? failure : undefined),
+    detail:{...failure.logContext, stage:failure.logContext?.stage ?? operation,
+      path:failure.path ?? failure.logContext?.path,
+      diagnostic:failure.diagnostic ?? failure.reason ?? failure.logContext?.diagnostic,
+      http_status:failure.httpStatus ?? failure.logContext?.http_status,
+      expected_build_id:build?.previousId ?? failure.logContext?.expected_build_id,
+      expected_sha256:build?.previousHash ?? failure.logContext?.expected_sha256,
+      actual_build_id:build?.id ?? failure.logContext?.actual_build_id,
+      actual_sha256:build?.hash ?? failure.logContext?.actual_sha256,
+      sw_state:navigator.serviceWorker?.controller?.state ?? "uncontrolled"},
+  }));
+}
+
+function showAcquisitionFailure(failure, build) {
+  const insufficient = failure.kind === "storage_full" || failure.name === "QuotaExceededError";
+  const reported = insufficient ? {...failure, diagnostic:"insufficient_storage",
+    exception:failure.exception ?? (failure instanceof Error ? failure : undefined)} : failure;
+  if (failure.diagnostic !== "startup_manifest_response_timeout")
+    reportBootFailure("acquire_build", reported, build);
+  const message = insufficient
+    ? "端末の空き容量が不足しています。空き容量を確保してから取得を再試行してください。"
+    : failure.error ?? failure.message;
+  const path = failure.path ?? failure.logContext?.path;
+  status.textContent = [message, path].filter(Boolean).join("\n");
+  retry.hidden = false;
+}
+
+function requestBootstrap(worker, type, timeout = BOOTSTRAP_RECOVERY_TIMEOUT_MS, signal, onManifestBoundary) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const abort = () => channel.port1.postMessage({type:"abort"});
+    const deadline = timeout === null ? Infinity : performance.now() + timeout;
+    let received = false;
+    let finished = false;
+    function checkDeadline() {
+      if (finished || received || performance.now() < deadline) return;
+      if (signal) abort();
+      finish({ok:false, reason:onManifestBoundary ? "startup_manifest_response_timeout" : "bootstrap_worker_timeout"});
+    }
+    const timer = timeout === null ? undefined : setTimeout(checkDeadline, timeout);
+    function stopTimer() {
+      clearTimeout(timer);
+      globalThis.window?.removeEventListener?.("pageshow", checkDeadline);
+      document.removeEventListener?.("visibilitychange", checkDeadline);
+    }
+    globalThis.window?.addEventListener?.("pageshow", checkDeadline);
+    document.addEventListener?.("visibilitychange", checkDeadline);
+    function finish(result) {
+      finished = true;
+      stopTimer();
+      signal?.removeEventListener("abort", abort);
+      channel.port1.close();
+      resolve(result);
+    }
+    channel.port1.onmessage = event => {
+      checkDeadline();
+      if (finished) return;
+      if (event.data?.type === "bootstrap-manifest-boundary" && onManifestBoundary) {
+        if (!received) {
+          received = true;
+          stopTimer();
+          onManifestBoundary(event.data.stage);
+        }
+      } else finish(event.data);
+    };
+    try {
+      worker.postMessage({type, protocol:BOOTSTRAP_PROTOCOL, ...(onManifestBoundary && {manifestHeaders:true})},
+        [channel.port2]);
+      signal?.addEventListener("abort", abort, {once:true});
+      if (signal?.aborted) abort();
+    } catch (exception) {
+      channel.port2.close();
+      finish({ok:false, reason:"bootstrap_worker_message_failed", exception});
+    }
+  });
+}
+
+async function boot(forceRecovery = ["build", "quest"].includes(requestedRecovery), firstAcquisition = false) {
+  retry.hidden = true;
+  retry.textContent = "再試行";
+  install.hidden = true;
+  usePrepared.hidden = true;
+  repair.hidden = true;
+  replacementApply.hidden = true;
+  replacement = null;
+  questRecovery.hidden = true;
+  questAction.hidden = true;
+  renderQuestRewards();
+  status.textContent = forceRecovery ? "修復する配布データを確認しています…" : "保存済みデータを確認中です。";
+  try {
+    if (!window.isSecureContext || !navigator.serviceWorker)
+      throw new Error("HTTPS と Service Worker に対応したブラウザーが必要です。");
+    const parent = new URL("./", location.href);
+    const installed = await navigator.serviceWorker.getRegistration(parent.href);
+    const registration = installed?.scope === parent.href ? installed
+      : await navigator.serviceWorker.register("./sw.js", {scope:"./", updateViaCache:"none"});
+    const activeRegistration = registration.active ? registration : await navigator.serviceWorker.ready;
+    if (activeRegistration.scope !== parent.href)
+      throw new Error("起動用の Service Worker の範囲が一致しません。");
+    const state = await requestBootstrap(activeRegistration.active, "bootstrap-state", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+    if (!state?.ok) {
+      reportBootFailure("check_active_build", state ?? {reason:"bootstrap_worker_response_missing"});
+      status.textContent = "使用中の配布データを確認できませんでした。";
+      retry.hidden = false;
+      if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {
+        questRecovery.textContent = "クエストの保存データを確認";
+        questRecovery.hidden = false;
+      }
+      return;
+    }
+    if (state.pending) throw new Error("別の画面で Client の更新を確認しています。");
+    if (!state.ready || !state.fixedBuildId || forceRecovery) {
+      if (state.hasActive) {
+        const questRequested = forceRecovery && requestedRecovery === "quest";
+        status.textContent = state.reason === "legacy_build_requires_recovery" || (state.ready && !state.fixedBuildId)
+          ? "旧形式の配布データが保存されています。復旧から現行の固定Buildを確認してください。"
+          : questRequested ? "戦闘の表示を復旧できませんでした。保存済みのクエストを確認できます。"
+          : "使用中の配布データを固定世代から修復できます。";
+        questRecovery.textContent = "クエストの保存データを確認";
+        if (questRequested && state.ready) retry.textContent = "タイトルへ戻る";
+        repair.hidden = false;
+        questRecovery.hidden = false;
+        retry.hidden = false;
+        return;
+      }
+      if (state.initialInterrupted) {
+        initialAcquisitionPending = false;
+        install.textContent = "初回データの取得を再開";
+        status.textContent = "初回データの取得が途中です。再開すると取得済みデータを検証します。";
+      } else {
+        status.textContent = "この端末で初めて起動するには、配布データが必要です。";
+      }
+      install.hidden = false;
+      startInitialAcquisition();
+      return;
+    }
+    const entry = `./builds/${state.fixedBuildId}/index.html`;
+    const target = new URL(entry, parent);
+    if (firstAcquisition) target.hash = "initial-preparation";
+    location.replace(target.href);
+  } catch (exception) {
+    reportBootFailure("check_active_build", exception);
+    status.textContent = exception.message;
+    if (forceRecovery && requestedRecovery === "quest" && navigator.serviceWorker?.controller) {
+      questRecovery.textContent = "クエストの保存データを確認";
+      questRecovery.hidden = false;
+    }
+    retry.hidden = false;
+  }
+}
+
+function startInitialAcquisition() {
+  if (!initialAcquisitionPending || install.hidden || !navigator.serviceWorker?.controller) return;
+  initialAcquisitionPending = false;
+  void acquire(false, false, true);
+}
+
+async function acquire(repairing, allowPartial = false, startupCheck = false) {
+  if (install.disabled) return;
+  initialAcquisitionPending = false;
+  const download = repairing ? null : new AbortController();
+  initialDownload = download;
+  const signal = download?.signal;
+  if (download) {
+    installCancel.hidden = false;
+    installCancel.disabled = false;
+  }
+  usePrepared.hidden = true;
+  replacement = null;
+  replacementApply.hidden = true;
+  install.disabled = true;
+  repair.disabled = true;
+  questRecovery.disabled = true;
+  questAction.hidden = true;
+  renderQuestRewards();
+  retry.hidden = true;
+  status.textContent = repairing ? "使用中の配布目録を確認しています…" : "初回の配布目録を確認しています…";
+  progress.removeAttribute("value");
+  progress.hidden = false;
+  let prepared;
+  try {
+    const controller = navigator.serviceWorker.controller;
+    if (!controller) throw new Error("起動用の Service Worker が準備中です。準備ができたら再試行してください。");
+    if (!repairing && initialPrepared?.controller === controller) prepared = initialPrepared.prepared;
+    else if (repairing) prepared = await requestBootstrap(controller, "bootstrap-repair-prepare");
+    else {
+      status.textContent = "ダウンロードチェック中";
+      const timeout = startupCheck ? STARTUP_UPDATE_CHECK_TIMEOUT_MS : null;
+      prepared = await requestBootstrap(controller, "bootstrap-prepare", timeout, signal, () => {
+        if (!signal.aborted) status.textContent = "初回の配布目録を取得・検証しています…";
+      });
+    }
+    if (!repairing && prepared?.ok) initialPrepared = {controller, prepared};
+    signal?.throwIfAborted();
+    let result = await acquirePrepared(prepared, repairing, signal, allowPartial);
+    if (repairing && !prepared?.replacing && !result.ok && [404, 410].includes(result.httpStatus)) {
+      prepared = await requestBootstrap(controller, "bootstrap-replacement-prepare", BOOTSTRAP_RECOVERY_TIMEOUT_MS);
+      result = await acquirePrepared(prepared, repairing);
+    }
+    if (!result.ok) {
+      initialPrepared = null;
+      showAcquisitionFailure(result, prepared);
+      return;
+    }
+    if (result.value?.requiresPartialConfirmation) {
+      const {unavailableCount, firstUnavailable} = result.value;
+      const reason = firstUnavailable.kind === "missing" ? "配布先にファイルがありません" : "通信に失敗しました";
+      install.textContent = "初回データの取得を再試行";
+      status.textContent = `共通の起動データを確認しました。未取得の配布ファイルは ${unavailableCount} 件です。` +
+        ` 対象の例：${firstUnavailable.path}（${reason}）。該当する機能は取得するまで利用できません。`;
+      usePrepared.hidden = false;
+      return;
+    }
+    if (prepared.replacing) {
+      replacement = result.value;
+      replacementApply.hidden = false;
+      status.textContent = `使用中の Build ${replacement.previousId} は修復できません。候補 Build ${replacement.id} の配布データを検証しました。`;
+      return;
+    }
+    initialPrepared = null;
+    await boot(false, !repairing && result.value?.complete === true);
+  } catch (exception) {
+    if (signal?.aborted) {
+      install.textContent = "初回データの取得を再開";
+      status.textContent = "初回データの取得を中止しました。取得済みデータは再開時に検証します。";
+    } else {
+      initialPrepared = null;
+      showAcquisitionFailure(exception, prepared);
+    }
+  } finally {
+    initialDownload = null;
+    installCancel.hidden = true;
+    progress.hidden = true;
+    install.disabled = false;
+    repair.disabled = false;
+    questRecovery.disabled = false;
+  }
+}
+
+function bootstrapPreparationFailure(prepared) {
+  const messages = {
+    fixed_build_unavailable:"使用中の Build の固定配布が終了しているため、この世代は修復できません。",
+    replacement_build_unavailable:"使用中の Build は修復できません。最新候補の配布目録も確認できませんでした。",
+    fixed_build_manifest_conflict:"固定世代の目録が、照合元の目録の SHA-256 と一致しません。",
+    published_build_manifest_request_failed:"公開中の配布目録を取得できませんでした。時間をおいて再試行してください。",
+    fixed_build_manifest_request_failed:"固定世代の配布目録を取得できませんでした。時間をおいて再試行してください。",
+    invalid_json:"配布目録をJSONとして読み込めませんでした。",
+    json_size_limit_exceeded:"配布目録が読み込み上限を超えています。",
+    invalid_static_manifest_identity:"配布目録の形式またはBuild IDが不正です。",
+    client_build_id_mismatch:"配布目録のBuild IDが検証結果と一致しません。",
+    invalid_initial_stage:"中断した初回取得の記録が不正です。",
+    startup_manifest_response_timeout:"配布先から応答がありませんでした。接続を確認して再試行してください。",
+  };
+  return {ok:false, path:prepared?.path ?? "static_manifest.json",
+    logContext:prepared?.logContext,
+    httpStatus:prepared?.httpStatus,
+    diagnostic:prepared?.reason ?? "bootstrap_prepare_unavailable",
+    exception:prepared?.exception,
+    error:messages[prepared?.reason] ?? "固定世代の配布目録を確認できませんでした。"};
+}
+
+function showAcquisitionProgress(signal, task, done, total, bytes) {
+  if (signal?.aborted) return;
+  const determinate = Number.isSafeInteger(total) && total > 0 && Number.isSafeInteger(done) && done >= 0 && done <= total;
+  // Percentage = floor(verified files × 100 / total files).
+  status.textContent = determinate ? `${task} ${done} / ${total}（${Math.floor(done * 100 / total)}%）` : task;
+  if (Number.isSafeInteger(bytes?.received) && (bytes.received > 0 || Number.isSafeInteger(bytes.total))) {
+    status.textContent += ` ／ 今回受信 ${bytes.received.toLocaleString("ja-JP")} バイト`;
+    if (Number.isSafeInteger(bytes.total))
+      status.textContent += ` ／ 対象 ${bytes.total.toLocaleString("ja-JP")} バイト`;
+  }
+  if (determinate) {
+    progress.max = total;
+    progress.value = done;
+  } else {
+    progress.removeAttribute("value");
+  }
+}
+
+async function acquirePrepared(prepared, repairing, signal, allowPartial) {
+  if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash)) {
+    return bootstrapPreparationFailure(prepared);
+  }
+  const installer = await import(`./__bootstrap_install/${prepared.hash}/data/bootstrap-install.js`);
+  signal?.throwIfAborted();
+  let action = repairing ? installer.repairInstalledBuild : installer.installFirstBuild;
+  if (prepared.replacing) action = installer.prepareReplacementBuild;
+  return action({...prepared, signal, allowPartial, progressCanvas:document.querySelector("#boot-progress-scene"),
+    onCommitStart() {
+      installCancel.disabled = true;
+      status.textContent = "検証済みの配布データを確定しています…";
+    }, onProgress(task, done, total, bytes) {
+      showAcquisitionProgress(signal, task, done, total, bytes);
+    },
+  });
+}
+
+install.addEventListener("click", () => void acquire(false));
+usePrepared.addEventListener("click", () => {
+  if (!usePrepared.hidden) void acquire(false, true);
+});
+installCancel.addEventListener("click", () => {
+  if (!initialDownload || installCancel.disabled) return;
+  installCancel.disabled = true;
+  status.textContent = "中止処理中…";
+  initialDownload.abort();
+});
+globalThis.navigator?.serviceWorker?.addEventListener?.("controllerchange", startInitialAcquisition);
+repair.addEventListener("click", () => void acquire(true));
+replacementApply.addEventListener("click", async () => {
+  if (!replacement || replacementApply.disabled) return;
+  const candidate = replacement;
+  const previousInert = document.body.inert;
+  document.body.inert = true;
+  replacementApply.disabled = true;
+  try {
+    status.textContent = "候補 Build の適用条件を確認しています…";
+    const applied = await candidate.apply();
+    if (!applied.ok) {
+      if (applied.kind !== "deferred") reportBootFailure("apply_replacement_build", applied, candidate);
+      status.textContent = applied.error;
+      return;
+    }
+    const trial = new URL("./", location.href);
+    trial.searchParams.set("client_trial", applied.value);
+    location.replace(trial.href);
+  } catch (error) {
+    reportBootFailure("apply_replacement_build", error, candidate);
+    status.textContent = error.message;
+  } finally {
+    replacementApply.disabled = false;
+    document.body.inert = previousInert;
+  }
+});
+async function withQuestRecoveryControls(work) {
+  if (questAction.disabled || questRecovery.disabled) return;
+  const controls = [questAction, questRecovery, retry, install, repair, replacementApply];
+  const disabled = controls.map(control => control.disabled);
+  for (const control of controls) control.disabled = true;
+  try {
+    return await work();
+  } finally {
+    controls.forEach((control, index) => { control.disabled = disabled[index]; });
+  }
+}
+
+questRecovery.addEventListener("click", () => withQuestRecoveryControls(async () => {
+  questAction.hidden = true;
+  renderQuestRewards();
+  try {
+    const controller = navigator.serviceWorker.controller;
+    const prepared = controller && await requestBootstrap(controller, "bootstrap-recovery-prepare");
+    if (prepared?.reason === "saved_recovery_update_in_progress") {
+      status.textContent = "更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。";
+      return;
+    }
+    if (!prepared?.ok || !/^[a-f0-9]{64}$/.test(prepared.hash))
+      throw new Error("保存と互換性のある復旧用 Build を確認できませんでした。");
+    const {openBootstrapQuestRecovery} = await import(
+      `./__bootstrap_install/${prepared.hash}/data/bootstrap-quest-recovery.js`);
+    await showQuestRecovery(await openBootstrapQuestRecovery(prepared));
+  } catch (exception) {
+    reportBootFailure("open_quest_recovery", exception);
+    status.textContent = exception.message;
+  }
+}));
+
+async function showQuestRecovery(recovery) {
+  questAction.hidden = true;
+  questAction.onclick = null;
+  renderQuestRewards();
+  const inspected = await recovery.inspect();
+  if (!inspected.ok) {
+    if (inspected.code !== "STORAGE_BUSY" && (inspected.exception || inspected.diagnostic || inspected.code))
+      reportBootFailure("inspect_quest_recovery", {...inspected, exception:inspected.exception,
+        diagnostic:inspected.diagnostic ?? inspected.code});
+    if (inspected.kind === "reward_recovery_required") {
+      status.textContent = `保存済みの報酬を確認できません。保存データは保持しています。 (${inspected.code}) ${inspected.error}`;
+      return;
+    }
+    status.textContent = inspected.error;
+    if (inspected.kind === "corrupt" && inspected.checkpointDigest) {
+      questAction.textContent = "再開データの初期化を確認";
+      questAction.hidden = false;
+      questAction.onclick = () => withQuestRecoveryControls(() => confirmCheckpointReset(recovery, inspected.checkpointDigest));
+    }
+    return;
+  }
+  const {kind, result, wave_index: wave} = inspected.value;
+  let action;
+  let confirmation;
+  let summary = "クエストの保存状態を確認しました。";
+  if (kind === "checkpoint_reset_pending") {
+    questAction.textContent = "再開データの初期化を再試行";
+    action = recovery.resumeCheckpointReset;
+  } else if (kind === "resume_confirmation" || kind === "defeat_confirmation") {
+    const retrying = kind === "defeat_confirmation";
+    summary = retrying ? `Wave ${wave} の再挑戦データが保存されています。`
+      : `Wave ${wave} の開始時点から再開できます。未保存の進行は失われる場合があります。`;
+    questAction.textContent = retrying ? "再挑戦を辞退する" : "未完了のクエストを破棄する";
+    confirmation = retrying
+      ? "再挑戦待ちの保存を削除します。元に戻せません。辞退しますか？"
+      : "未完了のクエストの再開データを削除します。元に戻せません。破棄しますか？";
+    action = () => recovery.discard(inspected.checkpointDigest, kind);
+  } else if (kind === "reward") {
+    const received = result.reward_applied === true;
+    summary = received ? "確定済みの報酬は受け取り済みです。" : "受け取り待ちの確定報酬があります。";
+    questAction.textContent = received ? "受取済みの報酬を確認する" : "確定済みの報酬を受け取る";
+    renderQuestRewards(result);
+    action = current => recoverQuestReward(recovery, result.quest_run_id, received, current);
+  } else {
+    const cleared = "再開・再挑戦・報酬受け取りを待っているクエストはありません。";
+    status.textContent = replacement ? `${cleared} 候補Buildの適用条件を再確認できます。` : cleared;
+    return;
+  }
+  status.textContent = summary;
+  questAction.hidden = false;
+  const current = () => questAction.onclick === submit && !questAction.hidden;
+  const submit = () => withQuestRecoveryControls(async () => {
+    if (!current()) return;
+    if (confirmation && !window.confirm(confirmation)) return;
+    if (!current()) return;
+    const completed = await action(current);
+    if (!current()) return;
+    if (!completed.ok) {
+      showQuestActionFailure("apply_quest_recovery", completed);
+      if (completed.kind === "read_only_recovery") {
+        questAction.hidden = true;
+        questAction.onclick = null;
+      }
+    } else await showQuestRecovery(recovery);
+  });
+  questAction.onclick = submit;
+}
+
+function showQuestActionFailure(operation, failure) {
+  if (failure.code !== "STORAGE_BUSY" && (failure.exception || failure.diagnostic || failure.code))
+    reportBootFailure(operation, {...failure, exception:failure.exception,
+      diagnostic:failure.diagnostic ?? failure.reason ?? failure.code});
+  const message = failure.reason === "writer_stop_unconfirmed"
+    ? "素材を書き込む処理の終了を確認できません。ほかのタブや同じアプリを閉じてから再試行してください。解消しない場合はブラウザーを開き直してください。"
+    : failure.kind === "storage_full"
+      ? "端末の空き容量が不足しています。空き容量を確保してから再試行してください。"
+      : failure.error;
+  status.textContent = failure.code ? `${message}（${failure.code}）` : message;
+}
+
+function renderQuestRewards(result) {
+  questRewards.textContent = "";
+  questRewards.hidden = !result;
+  if (!result) return;
+  const label = ({item_id, count}) => `Item ID ${item_id} × ${count}`;
+  const lines = [
+    ...(result.fixed_rewards ?? []).map(item => `固定報酬 ${label(item)}`),
+    ...(result.drops ?? []).map(item => `ドロップ ${label(item)}`),
+    ...(result.gold_reward ? [`Gold × ${result.gold_reward.count}`] : []),
+    ...Object.entries(result.episode_pt_by_character_id ?? {}).map(([id, points]) =>
+      `Character ID ${id} の Episode Pt ＋${points}`),
+    ...(result.recovery_reductions?.items ?? []).map(({item_id, reduction}) =>
+      `容量調整済み Item ID ${item_id} −${reduction}`),
+    ...(result.recovery_reductions?.episode ?? []).map(({character_id, reduction}) =>
+      `容量調整済み Character ID ${character_id} の Episode Pt −${reduction}`),
+  ];
+  for (const text of lines.length ? lines : ["報酬明細はありません。"]) {
+    const item = document.createElement("li");
+    item.textContent = text;
+    questRewards.append(item);
+  }
+}
+
+async function recoverQuestReward(recovery, runId, received, current) {
+  const result = await recovery.reward(runId, received, null, current);
+  if (!current() || received || result.kind !== "capacity") return result;
+  const {plan} = result;
+  const changes = [
+    ...plan.items.map(({item_id, before, reduction}) => `Item ID ${item_id}（残高 ${before}）を ${reduction} 減らす`),
+    ...plan.episode.map(({character_id, before, reduction}) =>
+      `Character ID ${character_id} の Episode Pt（累計 ${before}）を ${reduction} 減らす`),
+  ];
+  const confirmation = ["次の数量を減らしてから報酬を受け取ります。この減少は元に戻せません。", ...changes].join("\n");
+  if (!window.confirm(confirmation) || !current()) return result;
+  return recovery.reward(runId, false, plan, current);
+}
+
+async function confirmCheckpointReset(recovery, digest) {
+  const preview = await recovery.previewCheckpointReset(digest);
+  if (!preview.ok) { showQuestActionFailure("preview_checkpoint_reset", preview); return; }
+  const [checkpoint] = preview.value.files;
+  if (!window.confirm([
+    `対象: Quest再開データ（${checkpoint.size} バイト）`,
+    "このクエストを再開・再挑戦できなくなります。削除は元に戻せません。",
+    "未受取・未確認の報酬がある場合は処理を保留します。",
+  ].join("\n"))) return;
+  const result = await recovery.resetCheckpoint(preview.value);
+  await showQuestRecovery(recovery);
+  if (!result.ok) showQuestActionFailure("reset_checkpoint", result);
+}
+
+retry.addEventListener("click", () => void boot(false));
+void boot();

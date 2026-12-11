@@ -1,0 +1,220 @@
+//! Explicit local deletion plans. Browser adapters perform only the confirmed file operations.
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+mod economy;
+mod journal;
+mod paths;
+
+use economy::{apply_economy, currency_id, selected_items};
+pub use journal::{finish, guard, initial_control, progress, resume};
+pub use paths::file_category;
+use paths::{category, parse_asset_allowlist, safe_deletion_path};
+
+const CATEGORIES: [&str; 14] = [
+    "currency:1",
+    "currency:2",
+    "currency:3",
+    "currency:4",
+    "currency:all",
+    "ownership",
+    "history",
+    "episode",
+    "party",
+    "checkpoint",
+    "assets",
+    "settings",
+    "cache",
+    "queued_imports",
+];
+pub fn options() -> Value {
+    json!([
+        {"id":"currency:1","label":"聖王石","after":"残高を0にする"},
+        {"id":"currency:2","label":"ゴールド","after":"残高を0にする"},
+        {"id":"currency:3","label":"騎士ポイント","after":"残高を0にする"},
+        {"id":"currency:4","label":"騎士メダル","after":"残高を0にする"},
+        {"id":"currency:all","label":"全オフラインItem残高","after":"全Itemの残高を0にする"},
+        {"id":"ownership","label":"ガチャ所持キャラクター","after":"全所持を消去する。再配布・返金は行わない"},
+        {"id":"history","label":"確認済みQuest・報酬履歴","after":"明細を消去する。再付与防止情報は残す"},
+        {"id":"episode","label":"Episode Pt","after":"累計を消去する"},
+        {"id":"party","label":"Quest編成","after":"未編成にする"},
+        {"id":"checkpoint","label":"Quest再開データ","after":"再開・再挑戦を放棄する"},
+        {"id":"assets","label":"利用者取込素材","after":"選択した素材を削除する"},
+        {"id":"settings","label":"Client設定","after":"利用者の設定上書きを削除し既定値へ戻す"},
+        {"id":"cache","label":"通常キャッシュ","after":"保留素材・派生物・一時ファイルを削除する"},
+        {"id":"queued_imports","label":"配置待ちの取り込み","after":"未配置の保存済み素材を破棄する。再取込には元データの選択が必要"}
+    ])
+}
+fn counter(v: &Value) -> Result<u64, &'static str> {
+    crate::serialization::value::incrementable_safe_u64(v).ok_or("Invalid deletion counter")
+}
+fn categories(v: &Value) -> Result<BTreeSet<String>, &'static str> {
+    let mut selected = BTreeSet::new();
+    for value in v.as_array().ok_or("Invalid deletion selection")? {
+        let name = value
+            .as_str()
+            .filter(|s| CATEGORIES.contains(s) || currency_id(s).is_some())
+            .ok_or("Invalid deletion category")?;
+        if !selected.insert(name.to_owned()) {
+            return Err("Duplicate deletion category");
+        }
+    }
+    if selected.is_empty() {
+        return Err("Select at least one deletion category");
+    }
+    Ok(selected)
+}
+fn available(state: &Value) -> Result<(), &'static str> {
+    if state.is_null() {
+        return Ok(());
+    }
+    if state["initialized"] != true {
+        return Err("Offline state is corrupt; deletion cannot initialize it");
+    }
+    let results = state["results"]
+        .as_object()
+        .ok_or("Invalid reward history")?;
+    if results
+        .values()
+        .any(|v| v["reward_receipt_acknowledged"] != true)
+    {
+        return Err("Confirm pending Quest rewards before deletion");
+    }
+    Ok(())
+}
+pub fn prepare(
+    state: &Value,
+    control: &Value,
+    selection: &Value,
+    files: &Value,
+    allowed: &Value,
+) -> Result<Value, &'static str> {
+    available(state)?;
+    if !control["pending"].is_null() {
+        return Err("Resume the pending deletion first");
+    }
+    let generation = counter(&control["generation"])?;
+    let selected = categories(&selection["categories"])?;
+    let allowed = parse_asset_allowlist(allowed)?;
+    let paths: BTreeSet<String> = serde_json::from_value(selection["assetPaths"].clone())
+        .map_err(|_| "Invalid selected asset paths")?;
+    if paths.iter().any(|p| {
+        !matches!(category(p, &allowed), Some(kind @ ("assets" | "queued_imports")) if selected.contains(kind))
+    }) {
+        return Err("Unmanaged asset selected");
+    }
+    let mut confirmed = Vec::new();
+    let mut seen = BTreeSet::new();
+    for file in files.as_array().ok_or("Invalid file inventory")? {
+        let path = file["path"].as_str().ok_or("Invalid file path")?;
+        if !safe_deletion_path(path) || !seen.insert(path) {
+            return Err("Unsafe or duplicate deletion path");
+        }
+        if let Some(kind) = category(path, &allowed)
+            && selected.contains(kind)
+            && (!matches!(kind, "assets" | "queued_imports") || paths.contains(path))
+        {
+            if !crate::assets::browser_policy::hash(&file["sha256"])
+                || file["size"].as_u64().is_none()
+            {
+                return Err("Invalid file fingerprint");
+            }
+            confirmed.push(
+                json!({"path":path,"category":kind,"sha256":file["sha256"],"size":file["size"]}),
+            );
+        }
+    }
+    confirmed.sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
+    let economic = selected.iter().any(|s| {
+        s.starts_with("currency:") || ["ownership", "history", "episode"].contains(&s.as_str())
+    });
+    if economic && state.is_null() {
+        return Err("Offline economy is not initialized");
+    }
+    // Validate selected economic fields before showing a confirmation, without mutating the source.
+    let mut preview = state.clone();
+    let items = selected_items(state, &selected, &selection["masterItemIds"])?;
+    if economic {
+        apply_economy(&mut preview, &selected, &items)?;
+    }
+    let mut summary = summary(state, &selected, &confirmed);
+    if !items.is_empty() {
+        summary.retain(|entry| {
+            !entry["category"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("currency:"))
+        });
+        let targets: Vec<_> = items
+            .iter()
+            .map(|id| {
+                let before = state["balances"][id.to_string()].as_u64().unwrap_or(0);
+                json!({"item_id":id,"before":before})
+            })
+            .collect();
+        summary.push(
+            json!({"category":"currency","label":"オフラインItem残高","after":"残高を0にする",
+            "count":items.len(),"targets":targets}),
+        );
+    }
+    Ok(
+        json!({"generation":generation,"selection":selection,"categories":selected,"files":confirmed,"summary":summary,"state":state}),
+    )
+}
+fn summary(state: &Value, selected: &BTreeSet<String>, confirmed: &[Value]) -> Vec<Value> {
+    options()
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|o| selected.contains(o["id"].as_str().unwrap()))
+        .map(|o| {
+            let kind = o["id"].as_str().unwrap();
+            let count = match kind {
+                "ownership" => state["owned_characters"]
+                    .as_array()
+                    .map_or(0, |a| a.iter().filter(|v| !v.is_null()).count()),
+                "history" => state["results"].as_object().map_or(0, |o| o.len()),
+                "episode" => state["episode_pt_by_character_id"].as_object().map_or(0, |o| o.len()),
+                s if s.starts_with("currency:") => 1,
+                _ => confirmed.iter().filter(|f| f["category"] == kind).count(),
+            };
+            let targets = match kind {
+                "ownership" => json!(state["owned_characters"].as_array().unwrap().iter().filter(|v| !v.is_null()).map(|v|json!({"instance":v["owned_instance_id"],"character":v["character_id"]})).collect::<Vec<_>>()),
+                "history" => json!(state["results"].as_object().unwrap().keys().collect::<Vec<_>>()),
+                "episode" => json!(state["episode_pt_by_character_id"].as_object().unwrap().keys().collect::<Vec<_>>()),
+                s if s.starts_with("currency:") => json!([s.strip_prefix("currency:").unwrap()]),
+                _ => json!([]),
+            };
+            json!({"category":kind,"label":o["label"],"after":o["after"],"count":count,"targets":targets})
+        })
+        .collect()
+}
+pub fn commit(
+    mut state: Value,
+    mut control: Value,
+    confirmed: &Value,
+    current: &Value,
+) -> Result<Value, &'static str> {
+    if confirmed != current
+        || confirmed["state"] != state
+        || confirmed["generation"] != control["generation"]
+    {
+        return Err("Data changed; confirm the deletion again");
+    }
+    available(&state)?;
+    if !control["pending"].is_null() {
+        return Err("Deletion already in progress");
+    }
+    let selected = categories(&confirmed["categories"])?;
+    if !state.is_null() {
+        let items = selected_items(&state, &selected, &confirmed["selection"]["masterItemIds"])?;
+        apply_economy(&mut state, &selected, &items)?;
+    }
+    let id = counter(&control["next_operation_id"])?;
+    if id == 0 {
+        return Err("Invalid deletion operation ID");
+    }
+    control["generation"] = json!(counter(&control["generation"])? + 1);
+    control["next_operation_id"] = json!(id + 1);
+    control["pending"] = json!({"id":id,"categories":selected,"files":confirmed["files"],"completed":[],"inventory_synced":!selected.contains("ownership")});
+    Ok(json!({"state":state,"control":control}))
+}

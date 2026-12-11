@@ -1,0 +1,420 @@
+import {boundary, fail, fetchBytes, ok} from "../shared/io.js";
+import {resolveBindings} from "./scene-bindings.js";
+import {decodeScene, setSceneIndex} from "./scene-schema.js";
+
+export const SCENE_TRANSITION_TIMEOUT_MS = 60_000;
+
+export class SceneRuntime {
+  #wasm;
+  #core;
+  #adapters;
+  #readScene;
+  #active = null;
+  #activations = new Map();
+  #bindings = new Map();
+  #bindingActions = new Map();
+  #bindingLoad = null;
+  #conditions = new Map();
+  #bgmSelector = null;
+  #questAuthorization;
+  #questLoadingOrigin;
+  #trial;
+  #lifetime = new AbortController();
+  #drainingTransition = null;
+  constructor(wasm, adapters, readScene = (name, signal) => fetchBytes("assets/scene/" + name + ".json", {signal}),
+    questAuthorization = null, {trial = false, core = new wasm.SceneRuntimeCore()} = {}) {
+    this.#wasm = wasm;
+    this.#adapters = adapters;
+    this.#readScene = readScene;
+    this.#questAuthorization = questAuthorization;
+    this.#trial = trial;
+    this.#core = core;
+  }
+  #call(method, ...args) {
+    if (!this.#core) return fail("Scene準備要求が失効しました");
+    return JSON.parse(this.#core.call(method, JSON.stringify(args)));
+  }
+  #flag(method, ...args) { return this.#call(method, ...args).value; }
+  get #index() { return new Map(this.#flag("index")); }
+  get loading() { return !!this.#core && this.#flag("loading"); }
+  get active() { return this.#active; }
+  release() {
+    this.#activations.clear();
+    this.#bindingLoad = null;
+    this.#active = null;
+    this.#core?.free();
+    this.#core = null;
+    this.#lifetime.abort();
+  }
+  hasSceneAction(scene, action) {
+    const id = this.#index.get(scene);
+    return id !== undefined && [...this.#bindingActions].some(([key, name]) =>
+      name === action && key.startsWith(id + "/"));
+  }
+  #bindingFor(scene, reference) {
+    return this.#bindings.get(this.#index.get(scene.scene) + "/" + reference);
+  }
+  setIndex(index) {
+    this.#bindingLoad = null;
+    return this.#core ? setSceneIndex(this.#core, index) : fail("Scene準備要求が失効しました");
+  }
+  registerBinding(scene, reference, handler) {
+    const key = this.#call("bindingKey", scene, reference, typeof handler === "function");
+    if (!key.ok) return key;
+    this.#bindings.set(key.value, handler);
+    this.#bindingActions.delete(key.value);
+    return ok(null);
+  }
+  setBindings(registry, scenes, handlers) {
+    this.#bindingLoad = null;
+    if (this.loading || this.#flag("activating")) return fail("Scene処理中です");
+    const resolved = resolveBindings(registry, scenes, this.#index, handlers);
+    if (!resolved.ok) return resolved;
+    this.#bindings = resolved.value;
+    this.#bindingActions = resolved.actions;
+    return ok(null);
+  }
+  async loadBindings(registry, handlers) {
+    const token = Symbol();
+    this.#bindingLoad = token;
+    const loaded = await boundary(async () => {
+      const snapshot = structuredClone(registry);
+      if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot))
+        return fail("不正なAction対応表です");
+      const names = new Map([...this.#index].map(([name, id]) => [String(id), name]));
+      const scenes = new Map();
+      for (const id of Object.keys(snapshot)) {
+        const name = names.get(id);
+        if (!name) return fail("Action対応表のScene IDを確認できません。");
+        const bytes = await this.#readScene(name);
+        if (this.#bindingLoad !== token) return fail("Action対応表の登録が更新されました。");
+        if (!bytes.ok) return bytes;
+        const scene = decodeScene(this.#wasm, bytes.value, name, {fatal: true});
+        if (!scene.ok) return scene;
+        scenes.set(name, scene.value);
+      }
+      return this.setBindings(snapshot, scenes, handlers);
+    });
+    return loaded.ok ? loaded.value : loaded;
+  }
+  setButtonEnabled(scene, reference, enabled) {
+    if (this.loading || !scene || this.#active !== scene) {
+      return fail("stale Scene button update");
+    }
+    return this.#adapters.setButtonEnabled(reference, enabled);
+  }
+  registerCondition(name, evaluate) {
+    const checked = this.#call("condition", name, typeof evaluate === "function");
+    if (!checked.ok) return checked;
+    this.#conditions.set(name, evaluate);
+    return ok(null);
+  }
+  setBgmSelector(select) {
+    if (typeof select !== "function") return fail("Invalid Scene BGM selector");
+    this.#bgmSelector = select;
+    return ok(null);
+  }
+  switchBgm(name, signal) {
+    return this.#adapters.switchBgm(name, signal);
+  }
+  async transition(name, version, generation, authorization, stage) {
+    if (!this.#core) return fail("Scene準備要求が失効しました");
+    const acceptedAt = performance.now();
+    if (this.#drainingTransition) return this.#drainFailure();
+    const previous = this.#active;
+    const questAuthorized = this.#questAuthorization !== null && authorization === this.#questAuthorization;
+    const inQuestLoading = questAuthorized && previous?.scene === "loading";
+    if (this.#questAuthorization !== null) {
+      const permitted = name === "loading" ? questAuthorized && stage?.signal && stage.beforeDrawDeadline
+        : name === "quest_battle" ? inQuestLoading && stage?.signal
+        : name === "result_quest" ? questAuthorized && previous?.scene === "quest_battle" && stage
+        : true;
+      if (!permitted) return {...fail("この画面を開くためのクエスト状態を確認できません。"),
+        code:"QUEST_SCENE_ENTRY_REQUIRED"};
+    }
+    if (previous?.scene === "loading" && this.#questLoadingOrigin &&
+        !(inQuestLoading && [this.#questLoadingOrigin, "quest_battle"].includes(name)))
+      return fail("クエストの準備中は画面を切り替えられません。");
+    const permitted = this.#adapters.canTransition?.(name, authorization);
+    if (permitted?.ok === false) return permitted;
+    const returningToOrigin = questAuthorized && name === this.#questLoadingOrigin &&
+      (inQuestLoading || previous?.scene === "quest_battle");
+    const enteringBattle = inQuestLoading && name === "quest_battle";
+    const questContinuation = returningToOrigin ? "return" : enteringBattle;
+    const started = this.#call("beginTransition", name, version, generation, questContinuation);
+    if (!started.ok) return started;
+    const ticket = started.value;
+    this.#adapters.setLoading(true, previous?.scene !== "loading");
+    const result = (name !== "result_quest" && (questAuthorized || stage)) || this.#trial
+      ? await this.#prepareResult(ticket, stage, stage?.signal)
+      : await this.#prepareWithDeadline(ticket, acceptedAt, stage);
+    const finished = this.#call("finishTransition", ticket, result.ok);
+    if (!finished.ok) return finished;
+    if (result.ok && !enteringBattle)
+      this.#questLoadingOrigin = questAuthorized && name === "loading" ? previous?.scene : undefined;
+    this.#adapters.setLoading(false);
+    return result;
+  }
+  async #prepareResult(ticket, stage, signal, beforeDeadline) {
+    const prepared = await boundary(() => this.#prepare(ticket, stage, signal ?? this.#lifetime.signal, beforeDeadline));
+    return prepared.ok ? prepared.value : prepared;
+  }
+  async #prepareWithDeadline(ticket, acceptedAt, stage) {
+    const deadline = acceptedAt + SCENE_TRANSITION_TIMEOUT_MS;
+    const controller = new AbortController();
+    const sceneId = this.#index.get(ticket.name);
+    const timeout = () => ({...fail("画面の準備が制限時間内に完了しませんでした。"),
+      code:"SCENE_TRANSITION_TIMEOUT", path:"./assets/scene/" + ticket.name + ".json",
+      logContext:{stage:"prepare_scene", scene:ticket.name, scene_id:sceneId, request_id:ticket.request,
+        elapsed_ms:Math.floor(performance.now() - acceptedAt), timeout_ms:SCENE_TRANSITION_TIMEOUT_MS}});
+    const beforeDeadline = () => performance.now() < deadline;
+    if (!beforeDeadline()) return timeout();
+    const visibility = globalThis.document;
+    const page = globalThis.window;
+    const lifetime = this.#lifetime.signal;
+    const abortOnRelease = () => controller.abort(lifetime.reason);
+    let expire;
+    let timer;
+    try {
+      lifetime.addEventListener("abort", abortOnRelease, {once:true});
+      const expired = new Promise(resolve => {
+        expire = () => {
+          if (beforeDeadline()) return;
+          if (!controller.signal.aborted) {
+            this.#drainingTransition = controller;
+            controller.abort();
+          }
+          resolve(timeout());
+        };
+        // Remaining delay = deadline minus current monotonic time, rounded up for the timer.
+        timer = setTimeout(expire, Math.max(0, Math.ceil(deadline - performance.now())));
+      });
+      visibility?.addEventListener?.("visibilitychange", expire);
+      page?.addEventListener?.("pageshow", expire);
+      const prepared = this.#prepareResult(ticket, stage, controller.signal, beforeDeadline)
+        .then(result => {
+          if (result.ok || beforeDeadline()) return result;
+          controller.abort();
+          return timeout();
+        }).finally(() => {
+          if (this.#drainingTransition === controller) this.#drainingTransition = null;
+        });
+      return await Promise.race([expired, prepared]);
+    } finally {
+      clearTimeout(timer);
+      lifetime.removeEventListener("abort", abortOnRelease);
+      visibility?.removeEventListener?.("visibilitychange", expire);
+      page?.removeEventListener?.("pageshow", expire);
+    }
+  }
+  #drainFailure() {
+    return {...fail("前の画面準備が終了するまでお待ちください。"), code:"SCENE_TRANSITION_DRAINING"};
+  }
+  async #load(name, signal, beforeDeadline = () => true) {
+    signal?.throwIfAborted();
+    if (!this.#core) return fail("Scene準備要求が失効しました");
+    const index = this.#index;
+    if (!index.has(name)) return {...fail("Sceneが登録されていません: " + name), code:"SCENE_DATA_MISSING"};
+    const ready = await this.#adapters.checkEntry(name, signal);
+    signal?.throwIfAborted();
+    if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
+    if (!ready.ok) return ready;
+    const bytes = await this.#readScene(name, signal);
+    signal?.throwIfAborted();
+    if (!this.#core || !beforeDeadline()) return fail("Scene準備要求が失効しました");
+    if (!bytes.ok) {
+      if (bytes.kind === "invalid_published_data") return {...bytes, code: "PUBLISHED_SCENE_INVALID"};
+      return {...bytes, code: bytes.kind === "missing" ? "SCENE_DATA_MISSING" : "SCENE_DATA_READ_FAILED",
+        retryScene: name};
+    }
+    const result = decodeScene(this.#wasm, bytes.value, name);
+    const path = "assets/scene/" + name + ".json";
+    if (!result.ok) return {...result, code:"SCENE_DATA_INVALID", path};
+    const scene = result.value;
+    const routes = this.#call("transitionIssue", scene, [...this.#conditions.keys()]);
+    if (!routes.ok || routes.value) {
+      const issue = routes.value;
+      const reason = issue ? issue.reference + ": " +
+        (issue.missingCondition ? "unregistered condition " + issue.condition : "unregistered Scene " + issue.scene)
+        : routes.error;
+      return {...fail(reason), code:"SCENE_DATA_INVALID", path,
+        diagnostic:issue?.missingCondition ? "scene_transition_condition_missing" : "scene_transition_invalid"};
+    }
+    return ok(scene);
+  }
+  async checkReady(name, version, generation, signal) {
+    const ticket = {name, version, generation};
+    const checked = await boundary(async () => {
+      const loaded = await this.#load(name, signal);
+      if (!loaded.ok) return loaded;
+      const ready = await this.#adapters.validateCritical(loaded.value, undefined, {signal});
+      signal?.throwIfAborted();
+      if (!ready.ok) return ready;
+      return this.#adapters.isCurrent(ticket) ? ok(null) : fail("Scene準備中に配布データが変更されました");
+    });
+    return checked.ok ? checked.value : checked;
+  }
+  async #prepare(ticket, stage, signal, beforeDeadline = () => true) {
+    signal?.throwIfAborted();
+    const loaded = await this.#load(ticket.name, signal, beforeDeadline);
+    if (!loaded.ok) return loaded;
+    const scene = loaded.value;
+    const bgm = this.#bgmSelector?.(scene, this.#active);
+    if (bgm != null && typeof bgm !== "string") return fail("Invalid Scene BGM selection");
+    signal?.throwIfAborted();
+    const prepared = await this.#adapters.prepare(scene, ticket, {bgm, signal});
+    if (!prepared.ok) return prepared;
+    const current = () => !!this.#core && !signal?.aborted && beforeDeadline() &&
+      this.#flag("isPending", ticket) && this.#adapters.isCurrent(ticket);
+    let staged;
+    let canCommit;
+    let commitWithin;
+    let committed = false;
+    try {
+      if (!current()) return fail("Scene準備中に配布データが変更されました");
+      if (!scene.critical.every(reference => prepared.value.ready.has(reference)))
+        return {...fail("Sceneの必須素材が準備できていません"), code: "SCENE_REQUIRED_ASSET_UNAVAILABLE"};
+      if (stage) {
+        const result = await stage(prepared.value, current);
+        if (!result.ok) return result;
+        staged = result.value;
+        canCommit = result.canCommit;
+        commitWithin = result.commitWithin;
+        if (!current()) return fail("Scene準備中に配布データが変更されました");
+      }
+      // The Scene and its prepared Controller resources become visible in the same commit.
+      const drawCurrent = () => current() && (!canCommit || canCommit()) &&
+        (!stage?.beforeDrawDeadline || stage.beforeDrawDeadline());
+      const commit = () => {
+        if (!drawCurrent()) return fail("Scene準備要求が失効しました");
+        const result = this.#adapters.commit(prepared.value, this.#active, drawCurrent);
+        if (typeof result?.ok !== "boolean") return fail("invalid Scene commit adapter");
+        if (!result.ok) return result;
+        committed = true;
+        this.#active = scene;
+        this.#activations.clear();
+        staged?.publish();
+        return ok(scene);
+      };
+      return commitWithin ? await commitWithin(commit) : commit();
+    } finally {
+      if (!committed) {
+        try { staged?.dispose(); }
+        finally { await this.#adapters.dispose(prepared.value); }
+      }
+    }
+  }
+  async activate(reference, context) {
+    const {activationId, version, generation} = context;
+    const previous = this.#activations.get(activationId);
+    if (previous) {
+      const ticket = {name:this.#active.scene, version, generation};
+      const current = this.#adapters.isDistributionCurrent?.(ticket) ?? this.#adapters.isCurrent(ticket);
+      return previous.reference === reference && previous.version === version &&
+        previous.generation === generation && current
+        ? previous.result : fail("Sceneの操作が失効しました");
+    }
+    if (this.#drainingTransition) return this.#drainFailure();
+    if (!this.#core || !this.#activationCurrent(this.#active, context))
+      return fail("Scene入力を受け付けられません");
+    const started = this.#call("beginActivation", activationId);
+    if (!started.ok) return started;
+    let resolve, reject;
+    const result = new Promise((done, failed) => { resolve = done; reject = failed; });
+    this.#activations.set(activationId, {reference, version, generation, result});
+    this.#runActivation(reference, context).then(resolve, reject);
+    return result;
+  }
+  async #runActivation(reference, context) {
+    try {
+      const result = await boundary(() => this.#activate(reference, context));
+      return result.ok ? result.value : result;
+    } finally { if (this.#core) this.#call("finishActivation"); }
+  }
+  #activationCurrent(scene, {version, generation}) {
+    if (scene === null || this.#active !== scene || this.loading) return false;
+    const ticket = {name:scene.scene, version, generation};
+    return this.#adapters.isDistributionCurrent?.(ticket) ?? this.#adapters.isCurrent(ticket);
+  }
+  async #activate(reference, context) {
+    const scene = this.#active;
+    if (!this.#activationCurrent(scene, context)) return fail("Scene入力を受け付けられません");
+    if (reference === "start_game")
+      return scene.scene === "title" ? this.transition("home", context.version, context.generation) : fail("タイトル画面ではありません。");
+    if (scene.scene === "loading") return fail("クエストの準備中です。");
+    if (reference.startsWith("ui.toggle button.")) return this.#activateToggle(scene, reference, context);
+    const name = reference.startsWith("ui.button.") ? reference.slice("ui.button.".length) : null;
+    const button = this.#adapters.buttonData
+      ? this.#adapters.buttonData(reference)
+      : scene.assets.ui.button[name];
+    if (!button) return fail("unknown Scene button");
+    const events = await this.#adapters.applyEvents(button.events ?? []);
+    if (!events.ok) return events;
+    if (!this.#activationCurrent(scene, context)) return fail("Sceneの操作が失効しました");
+    const binding = this.#bindingFor(scene, reference);
+    if (binding) {
+      return this.#activateBinding(binding, scene, button.transition, context);
+    }
+    return button.transition ? this.#followTransition(scene, button.transition, context) : ok(null);
+  }
+  async #activateBinding(binding, scene, transition, context) {
+    let delegated = false;
+    let active = true;
+    const continueTransition = transition ? async (expectedScenes, authorization, stage) => {
+      if (!active || delegated || !this.#activationCurrent(scene, context))
+        return fail("Sceneの遷移要求が更新されました");
+      delegated = true;
+      return this.#followTransition(scene, transition, context, expectedScenes, authorization, stage,
+        () => active && this.#active === scene);
+    } : undefined;
+    this.#call("setJsonOwnsTransition", Boolean(transition));
+    let action;
+    try {
+      action = await boundary(() => binding({...context, sceneOwnsTransition:Boolean(transition), continueTransition}));
+    } finally {
+      active = false;
+      this.#call("setJsonOwnsTransition", false);
+    }
+    if (!action.ok) return action;
+    if (typeof action.value?.ok !== "boolean") return fail("Controllerの処理結果が不正です");
+    if (!action.value.ok || delegated || !transition) return action.value;
+    if (action.value.allowTransition !== true)
+      return fail("Controllerが画面遷移を許可していません");
+    return this.#followTransition(scene, transition, context);
+  }
+  async #followTransition(scene, transition, context, expectedScenes, authorization, stage, pendingBinding) {
+    const current = () => this.#activationCurrent(scene, context) && (!pendingBinding || pendingBinding());
+    const values = Object.create(null);
+    for (const route of transition.routes ?? []) {
+      if (!current()) return fail("Sceneの遷移要求が更新されました");
+      const evaluate = this.#conditions.get(route.condition);
+      if (!evaluate) return fail("未結線の遷移条件: " + route.condition);
+      const evaluated = await boundary(() => evaluate(context));
+      if (!evaluated.ok) return evaluated;
+      if (typeof evaluated.value !== "boolean") return fail("遷移条件がbool値ではありません");
+      values[route.condition] = evaluated.value;
+      if (evaluated.value) break;
+    }
+    if (!current()) return fail("Sceneの遷移要求が更新されました");
+    const destination = JSON.parse(this.#wasm.resolve_transition(JSON.stringify(transition), JSON.stringify(values)));
+    if (!destination.ok || destination.value === null) return destination;
+    if (expectedScenes !== undefined && ![expectedScenes].flat().includes(destination.value))
+      return fail("Controllerが要求したSceneと遷移先が一致しません");
+    if (pendingBinding) this.#call("setJsonOwnsTransition", false);
+    try {
+      return await this.transition(destination.value, context.version, context.generation, authorization, stage);
+    } finally {
+      if (pendingBinding?.()) this.#call("setJsonOwnsTransition", true);
+    }
+  }
+  async #activateToggle(scene, reference, context) {
+    // The view also owns validated event-created toggles; only fixed UI has Registry bindings.
+    const changed = await this.#adapters.toggle(reference, () => this.#activationCurrent(scene, context));
+    if (!changed.ok) return changed;
+    if (!this.#activationCurrent(scene, context)) return fail("画面が変更されました。");
+    const binding = this.#bindingFor(scene, reference);
+    if (!binding) return changed;
+    const result = await binding({...context, toggleOn: changed.value, sceneOwnsTransition: false});
+    return typeof result?.ok === "boolean" ? result : fail("Controllerの処理結果が不正です");
+  }
+}

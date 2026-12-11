@@ -1,0 +1,86 @@
+import {boundary, fail, ok} from "../../shared/io.js";
+import {DECODER, readVerifiedCatalogManifest} from "../../data/game-assets/game-assets-files.js";
+import {QUEST_DATA_CHANGED, readCatalogQuestInputs} from "./catalog-quest-inputs.js";
+import {acquireQuestLease} from "./quest-storage.js";
+
+export async function startCatalogQuestWave(context, questId, readStartInputs, {current = () => true, verifyParty, verifyResources, setStage, beforeAllocation,
+  // Unix epoch microseconds = browser wall-clock milliseconds × 1000.
+  readClock = () => BigInt(Date.now()) * 1000n} = {}) {
+  if (!current()) return fail("クエストの開始操作が更新されました。");
+  const acquired = await acquireQuestLease();
+  if (!acquired.ok) return acquired;
+  const storage = acquired.value;
+  const attempt = await boundary(() => prepareQuestStart(context, questId, readStartInputs, storage,
+    {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}));
+  const started = attempt.ok ? attempt.value : attempt;
+  if (started.ok) return ok({wave: started.value, storage});
+  const released = await boundary(() => storage.release());
+  return released.ok ? started : {...started, questCleanupError:released.error};
+}
+async function prepareQuestStart(context, questId, readStartInputs, storage, {current, verifyParty, verifyResources, readClock, setStage, beforeAllocation}) {
+  const marker = context.readCatalog().marker;
+  if (!marker) return fail("検証済みのQuestデータがありません。");
+  const ready = context.questReady(questId);
+  if (!ready.ok) return ready;
+  const started = await boundary(async () => {
+    const active = () => marker === context.readCatalog().marker && current();
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    setStage?.("配布済みのクエストデータを検証中", "quest_data_validation");
+    const manifest = await readVerifiedCatalogManifest(marker, "quest_manifest_missing");
+    if (!manifest.ok) return manifest;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const plan = JSON.parse(context.readCatalog().core.initial_quest_inputs(questId, DECODER.decode(manifest.value)));
+    if (!plan.ok) return plan;
+    const input = await readCatalogQuestInputs(context.wasm, marker, plan.value, {current:active});
+    if (!input.ok) return input;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const {quest, metadata} = input.value;
+    setStage?.("保存状態と編成を確認中", "quest_start_inputs");
+    const recovered = await storage.recoveryState();
+    if (!recovered.ok) return recovered;
+    if (recovered.value.kind !== "home") return fail("別のQuestの再開または報酬受け取りが必要です。");
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const inputs = await readStartInputs();
+    if (!inputs.ok) return inputs;
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const {party_snapshot, party_revision, settings} = inputs.value;
+    const party = {schema_version:3, ...party_snapshot, revision:party_revision};
+    const capacity = context.questRewardCapacity(questId, JSON.stringify(party));
+    if (!capacity.ok) return capacity;
+    const verify = async () => {
+      const partyCheck = verifyParty ? await verifyParty(party_revision) : ok(null);
+      return partyCheck.ok && verifyResources ? verifyResources() : partyCheck;
+    };
+    if (beforeAllocation) {
+      const candidates = JSON.parse(context.readCatalog().core.quest_admission_resources(questId, JSON.stringify(party_snapshot)));
+      if (!candidates.ok) return candidates;
+      const prepared = await beforeAllocation(candidates.value, active);
+      if (!prepared.ok) return prepared;
+    }
+    if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    setStage?.("全 Wave の配置と開始状態を準備中", "quest_wave_preparation");
+    const allocated = await storage.allocateRun(capacity.value, {
+      current:active, verify,
+    });
+    if (!allocated.ok) return allocated;
+    if (marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
+    if (!active()) return fail("クエストの開始操作が更新されました。");
+    const epochMicroseconds = readClock();
+    const wave = context.readCatalog().core.prepare_initial_quest_wave(JSON.stringify({
+      quest_id: questId, run_id: allocated.value, epoch_microseconds: String(epochMicroseconds),
+      auto_mode: settings.auto_mode, speed: settings.speed_multiplier,
+      party_snapshot, party_revision, fingerprints: plan.value.fingerprints,
+    }), quest, metadata);
+    try {
+      setStage?.("Wave 1 の再開データを保存・検証中", "quest_checkpoint_save");
+      const saved = await context.saveWave(wave, storage, {marker, quest, verify}, active);
+      if (!saved.ok) return saved;
+      context.waves.set(wave, {marker, quest});
+      return ok(wave);
+    } finally {
+      if (!context.waves.has(wave)) wave.free();
+    }
+  });
+  return started.ok ? started.value : started;
+}

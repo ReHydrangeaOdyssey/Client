@@ -1,0 +1,1245 @@
+const CLIENT_BUILD_ID = 0;
+if (typeof importScripts === "function") importScripts("./build-state.js");
+const PREFIX = "reorsg-static-";
+const UPDATE_PREFIX = "reorsg-build-candidate-";
+const VERSION = /^[a-f0-9]{64}$/;
+const MANIFEST = "static_manifest.json";
+const GAME_ASSETS_MANIFEST = "game_assets_manifest.json";
+const CONTROL_CACHE = "reorsg-active";
+const ACTIVE_POINTER = "./active";
+const STATIC_ACTIVATION_LOCK = "reorsg-static-activation";
+const BUILD_PROTOCOL = 1;
+const BOOTSTRAP_PROTOCOL = 1;
+const BOOTSTRAP_CACHE = "reorsg-bootstrap";
+const BOOTSTRAP_MANIFEST_LIMIT = 8_000_000;
+// Older recovery documents did not depend on a stylesheet.
+const BOOTSTRAP_STYLE = "bootstrap.css";
+const FIXED_BUILD_EXECUTABLE_KINDS = new Set(["html", "javascript", "wasm", "css"]);
+const FIXED_BUILD_SHELL = [
+  ["./index.html", "html"],
+  ["./build-state.js", "javascript"],
+  ["./data/bootstrap-quest-recovery.js", "javascript"],
+  ["./pkg/reorsg_client.js", "javascript"],
+  ["./pkg/reorsg_client_bg.wasm", "wasm"],
+];
+const FIXED_BUILD_STARTUP_SCENES = [
+  ["./assets/scene/title.json", "scene_json"],
+  ["./assets/scene/scene_downloading.json", "scene_json"],
+  ["./assets/scene/scene_index.json", "scene_index"],
+];
+const BOOTSTRAP_FILES = new Map([
+  ["index.html", "./bootstrap/index.html"],
+  ["bootstrap.js", "./bootstrap/bootstrap.js"],
+  [BOOTSTRAP_STYLE, "./bootstrap/bootstrap.css"],
+  ["manifest.webmanifest", "./manifest.webmanifest"],
+  ["shared/error-log.js", "./shared/error-log.js"],
+  ["shared/error-log-event.js", "./shared/error-log-event.js"],
+  ["shared/error-log-export.js", "./shared/error-log-export.js"],
+  ["shared/error-log-storage.js", "./shared/error-log-storage.js"],
+]);
+const UPDATE_TRIAL_BOOT_TIMEOUT_MS = 30_000;
+const trialWatchdogs = new Map();
+const bootstrapInstallers = new Map();
+const bootstrapRecoveryReaders = new Map();
+let candidatePolicy;
+
+function manifestUrl() {
+  return new URL("./" + MANIFEST, self.location);
+}
+async function sha256(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  const digits = "0123456789abcdef";
+  let hex = "";
+  // Each byte becomes two hex digits: high nibble first, then low nibble.
+  for (const byte of digest) hex += digits[byte >>> 4] + digits[byte & 0xf];
+  return hex;
+}
+async function matchesDistributionBytes(bytes, entry) {
+  return bytes.byteLength === entry.size_bytes && await sha256(bytes) === entry.sha256;
+}
+function cacheRevision(name) {
+  const revision = name.startsWith(PREFIX) ? name.slice(PREFIX.length) : "";
+  return VERSION.test(revision) ? revision : null;
+}
+
+async function cachedManifest(cache, revision) {
+  const marker = await cache.match(manifestUrl().href);
+  if (!marker) return null;
+  const body = await marker.blob();
+  if (body.size > BOOTSTRAP_MANIFEST_LIMIT) return null;
+  const bytes = await body.arrayBuffer();
+  if (await sha256(bytes) !== revision) return null;
+  return decodeStoredManifest(bytes);
+}
+
+function decodeStoredManifest(bytes) {
+  try {
+    const manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes));
+    return [2, 3].includes(manifest?.schema_version) && Array.isArray(manifest.files) ? manifest : null;
+  } catch {
+    return null;
+  }
+}
+async function bootCacheVerified(cache, name) {
+  const revision = cacheRevision(name);
+  if (revision === null) return false;
+  const manifest = await cachedManifest(cache, revision);
+  if (!manifest) return false;
+  const required = manifest.files.filter(entry => entry.required_for === "client");
+  if (!required.some(entry => entry.path === "./index.html")) return false;
+  for (const entry of required) {
+    if (!await bootEntryVerified(cache, entry)) return false;
+  }
+  return true;
+}
+async function bootEntryVerified(cache, entry) {
+  return Boolean(await verifiedBootEntry(cache, entry));
+}
+async function verifiedBootEntry(cache, entry) {
+  const url = new URL(entry.path, self.location);
+  if (url.origin !== self.location.origin) return null;
+  return verifiedCachedBootResponse(await cache.match(url.href), entry);
+}
+async function verifiedCachedBootResponse(response, entry) {
+  if (!response) return null;
+  const body = await response.clone().blob();
+  if (body.size !== entry.size_bytes) return null;
+  return await sha256(await body.arrayBuffer()) === entry.sha256 ? response : null;
+}
+
+async function readFixedStorage(id, path, limit) {
+  const parts = path.split("/");
+  if (!Number.isSafeInteger(id) || id < 1 ||
+      parts.some(part => !part || part === "." || part === ".." || part.includes("\\"))) return null;
+  const prefix = parts[0] === "assets" ? [".versions", String(id)] : ["game", "versions", String(id)];
+  if (parts[0] === "assets") prefix.unshift(parts.shift());
+  parts.unshift(...prefix);
+  const name = parts.pop();
+  try {
+    let directory = await self.navigator.storage.getDirectory();
+    for (const part of parts) directory = await directory.getDirectoryHandle(part);
+    const file = await (await directory.getFileHandle(name)).getFile();
+    return file.size <= limit ? file.arrayBuffer() : null;
+  } catch (error) {
+    if (["NotFoundError", "TypeMismatchError", "NotAllowedError", "SecurityError"].includes(error.name)) return null;
+    throw error;
+  }
+}
+
+async function restoreFixedManifest(cache, active, persist = true) {
+  if (!self.navigator?.storage?.getDirectory) return null;
+  const bytes = await readFixedStorage(active.id, MANIFEST, BOOTSTRAP_MANIFEST_LIMIT);
+  if (!bytes || await sha256(bytes) !== active.manifestHash) return null;
+  const manifest = decodeStoredManifest(bytes);
+  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id || !Array.isArray(manifest.files))
+    return null;
+  if (persist) await cache.put(manifestUrl().href, new Response(bytes, {headers:{
+    "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":active.manifestHash,
+  }}));
+  return manifest;
+}
+
+async function restoreFixedEntry(cache, id, entry, persist = true) {
+  if (!self.navigator?.storage?.getDirectory) return null;
+  const path = entry.path.slice(2);
+  const bytes = await readFixedStorage(id, path, entry.size_bytes);
+  if (!bytes || !await matchesDistributionBytes(bytes, entry)) return null;
+  const url = new URL(entry.path, self.registration.scope);
+  const types = {html:"text/html; charset=utf-8", css:"text/css", js:"text/javascript",
+    wasm:"application/wasm", json:"application/json", webmanifest:"application/manifest+json"};
+  const type = types[path.split(".").at(-1)] ?? "application/octet-stream";
+  const response = new Response(bytes, {headers:{"Content-Type":type}});
+  if (persist) await cache.put(url.href, response.clone());
+  return response;
+}
+
+function missingFixedEntry(manifest, required) {
+  return required.find(([path, kind]) =>
+    !manifest.files.some(entry => entry.path === path && entry.kind === kind && entry.size_bytes > 0));
+}
+
+function hasFixedBuildShell(manifest) {
+  return missingFixedEntry(manifest, FIXED_BUILD_SHELL) === undefined;
+}
+
+async function fixedBuildShellReady(cache, manifest) {
+  if (!hasFixedBuildShell(manifest)) return false;
+  for (const entry of manifest.files) {
+    if (!FIXED_BUILD_EXECUTABLE_KINDS.has(entry.kind)) continue;
+    if (!await bootEntryVerified(cache, entry) && !await restoreFixedEntry(cache, manifest.client_build_id, entry))
+      return false;
+  }
+  return true;
+}
+async function activeCache() {
+  const control = await caches.open(CONTROL_CACHE);
+  const response = await control.match(new URL(ACTIVE_POINTER, self.location).href);
+  return response ? response.text() : null;
+}
+async function matchesActivation(control, {version, operationId, replacement}, active) {
+  const journal = await control.match(new URL("./static-update-journal", self.location));
+  const record = journal ? await journal.json().catch(() => null) : null;
+  return record?.operation_id === operationId && record.stage === "verified" &&
+    Boolean(record.replacement) === (replacement === true) &&
+    record.target_identity?.unit === "client" && record.target_identity.version === version &&
+    record.base_active_revision === active && record.manifest_path === MANIFEST &&
+    record.manifest_sha256 === version;
+}
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+self.addEventListener("message", event => {
+  if (event.data?.type === "bootstrap-recovery-prepare" && event.data.protocol === BOOTSTRAP_PROTOCOL) {
+    event.waitUntil(prepareBootstrapRecovery(event.source?.id).then(
+      result => event.ports[0]?.postMessage(result),
+      error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    return;
+  }
+  if (["bootstrap-prepare", "bootstrap-repair-prepare", "bootstrap-replacement-prepare"].includes(event.data?.type) &&
+      event.data.protocol === BOOTSTRAP_PROTOCOL) {
+    const port = event.ports[0];
+    const controller = event.data.type === "bootstrap-prepare" ? new AbortController() : null;
+    if (port && controller) port.onmessage = message => {
+      if (message.data?.type === "abort") controller.abort();
+    };
+    const onManifestBoundary = event.data.manifestHeaders === true
+      ? stage => port?.postMessage({type:"bootstrap-manifest-boundary", stage}) : undefined;
+    event.waitUntil(prepareBootstrapInstall(event.source?.id, event.data.type, controller?.signal, onManifestBoundary).then(
+      result => port?.postMessage(result),
+      error => port?.postMessage(error.bootstrapFailure ?? {ok:false, reason:error.name})).finally(() => port?.close?.()));
+    return;
+  }
+  if (event.data?.type === "bootstrap-state") {
+    if (event.data.protocol !== BOOTSTRAP_PROTOCOL) {
+      event.ports[0]?.postMessage({ok:false, reason:"bootstrap_protocol_mismatch"});
+      return;
+    }
+    event.waitUntil(readBootstrapState().then(result => {
+      event.ports[0]?.postMessage(result);
+      return rememberBootstrap().catch(error => console.warn("BOOTSTRAP_CACHE_UNAVAILABLE", error.name, error.path));
+    }, error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    return;
+  }
+  if (event.data?.type === "distribution-build") {
+    event.ports[0]?.postMessage({clientBuildId: CLIENT_BUILD_ID, protocol:BUILD_PROTOCOL});
+    return;
+  }
+  if (event.data?.type === "client-build-use-worker" && event.data.buildId === CLIENT_BUILD_ID) {
+    event.waitUntil(self.skipWaiting().then(() => event.ports[0]?.postMessage({ok:true})));
+    return;
+  }
+  if (["client-build-status", "client-build-owner", "client-build-release", "client-build-begin",
+    "dictionary-update-owner", "dictionary-update-commit",
+    "client-build-confirm", "client-build-rollback",
+    "client-build-adopt-fixed"].includes(event.data?.type)) {
+    event.waitUntil(handleBuildMessage(event)
+      .then(result => {
+        event.ports[0]?.postMessage(result);
+        if (event.data.type === "client-build-begin" && result.ok) return superviseTrial(result);
+      },
+        error => event.ports[0]?.postMessage({ok:false, reason:error.name})));
+    return;
+  }
+  if (event.data?.type !== "activate" || !VERSION.test(event.data.version)) return;
+  event.waitUntil(activateDistribution(event).catch(() => false)
+    .then(ok => event.ports[0]?.postMessage({ok})));
+});
+
+async function readBootstrapState() {
+  let state = await self.reorsgClientBuildState();
+  const observed = state.pending;
+  if (observed) {
+    const expired = trialClock() >= observed.expiresAt;
+    const alive = !expired && await self.clients.get(observed.bootClient ?? observed.owner);
+    if (!alive) {
+      let peers;
+      state = await self.reorsgClientBuildState(current => {
+        if (current.pending?.id !== observed.id || current.pending?.bootClient !== observed.bootClient) return;
+        peers = current.preparing?.peers;
+        return interruptedTrial(current, observed, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
+      });
+      if (!state.pending) trialWatchdogs.get(observed.id)?.();
+      if (peers) await notifyBuildPeers(peers, "client-build-reload");
+    }
+  }
+  const {active, pending} = state;
+  if (!active || pending) return {ok:true, ready:false, hasActive:Boolean(active), pending:Boolean(pending),
+    initialInterrupted:!active && Boolean(state.initialStage)};
+  const cache = await caches.open(active.cacheName);
+  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active);
+  const legacy = manifest?.schema_version === 2 && manifest.client_build_id === active.id;
+  const ready = manifest?.schema_version === 3 && manifest.client_build_id === active.id &&
+    await fixedBuildShellReady(cache, manifest);
+  return {ok:true, ready, hasActive:true, pending:Boolean(pending),
+    fixedBuildId:ready ? active.id : null, ...(legacy ? {reason:"legacy_build_requires_recovery"} : {})};
+}
+
+function bootstrapUrl(path) {
+  return new URL(path, self.registration.scope).href;
+}
+
+function bootstrapCacheUrl(revision, path) {
+  return bootstrapUrl(`__bootstrap_cache/${revision}/${path}`);
+}
+
+async function rememberBootstrap() {
+  if (!self.navigator.locks) throw new Error("Bootstrap cache lock is unavailable");
+  return self.navigator.locks.request("reorsg-bootstrap-cache", saveBootstrap);
+}
+
+async function readBootstrapBytes(response, limit) {
+  if (!response.ok || !response.body || !Number.isSafeInteger(limit) || limit < 1)
+    throw new Error("Bootstrap response is unavailable");
+  const reader = response.body.getReader();
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) return bytes.subarray(0, size);
+      if (result.value.byteLength > limit - size) {
+        await reader.cancel();
+        throw Object.assign(new Error("Bootstrap response exceeds the size limit"),
+          {actualSize:size + result.value.byteLength});
+      }
+      bytes.set(result.value, size);
+      size += result.value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+async function saveBootstrap() {
+  const cache = await caches.open(BOOTSTRAP_CACHE);
+  for (const path of BOOTSTRAP_FILES.keys()) {
+    if (!await readBootstrapFile(path)) return downloadBootstrap(cache);
+  }
+}
+
+function bootstrapManifestFailure(reason, path, httpStatus, logContext) {
+  return Object.assign(new Error(reason), {path,
+    bootstrapFailure:{ok:false, reason, path, httpStatus, logContext}});
+}
+
+async function readBootstrapManifestBytes(response, path) {
+  try {
+    return await readBootstrapBytes(response, BOOTSTRAP_MANIFEST_LIMIT);
+  } catch (error) {
+    if (Number.isSafeInteger(error.actualSize))
+      throw bootstrapManifestFailure("json_size_limit_exceeded", path, response.status, {
+        stage:"read_manifest", expected_size:BOOTSTRAP_MANIFEST_LIMIT, actual_size:error.actualSize,
+      });
+    throw error;
+  }
+}
+
+function validBootstrapBuildId(id) {
+  // The Build ID is an unsigned six-byte SHA-256 prefix, with zero reserved.
+  return Number.isSafeInteger(id) && id > 0 && id < 2 ** 48;
+}
+
+async function parseBootstrapManifest(raw, path, status) {
+  const context = {stage:"validate_manifest_schema", actual_size:raw.byteLength};
+  let manifest;
+  try {
+    manifest = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(raw));
+  } catch {
+    throw bootstrapManifestFailure("invalid_json", path, status, context);
+  }
+  await validateBootstrapManifestIdentity(manifest, path, status, context);
+  return manifest;
+}
+
+async function validateBootstrapManifestIdentity(manifest, path, status, context) {
+  if (manifest?.schema_version !== 3 || !validBootstrapBuildId(manifest.client_build_id) ||
+      typeof manifest.client_version !== "string" || !manifest.client_version || !Array.isArray(manifest.files))
+    throw bootstrapManifestFailure("invalid_static_manifest_identity", path, status, context);
+  // Build ID = unsigned big-endian integer of the first six SHA-256 bytes of the UTF-8 Version.
+  const versionHash = await sha256(new TextEncoder().encode(manifest.client_version));
+  const id = Number.parseInt(versionHash.slice(0, 12), 16);
+  if (id !== manifest.client_build_id)
+    throw bootstrapManifestFailure("client_build_id_mismatch", path, status, {
+      ...context, expected_build_id:id, actual_build_id:manifest.client_build_id,
+    });
+}
+
+async function fixedBootstrapRelease(signal, onHeaders) {
+  const options = {cache:"no-store", mode:"same-origin", redirect:"error", signal};
+  const latest = await fetch(bootstrapUrl(MANIFEST), options);
+  onHeaders?.();
+  if (!latest.ok)
+    throw bootstrapManifestFailure("published_build_manifest_request_failed", MANIFEST, latest.status,
+      {stage:"fetch_published_manifest"});
+  const raw = await readBootstrapManifestBytes(latest, MANIFEST);
+  const manifest = await parseBootstrapManifest(raw, MANIFEST, latest.status);
+  const directory = `builds/${manifest.client_build_id}/`;
+  const base = bootstrapUrl(directory);
+  const pinned = await fetch(new URL(MANIFEST, base), options);
+  const hash = await sha256(raw);
+  const expected = {actual_build_id:manifest.client_build_id, expected_sha256:hash, expected_size:raw.byteLength};
+  if (!pinned.ok)
+    throw bootstrapManifestFailure("fixed_build_manifest_request_failed", directory + MANIFEST, pinned.status,
+      {...expected, stage:"fetch_fixed_manifest"});
+  const fixed = await readBootstrapManifestBytes(pinned, directory + MANIFEST);
+  const actual = await sha256(fixed);
+  if (actual !== hash)
+    throw bootstrapManifestFailure("fixed_build_manifest_conflict", directory + MANIFEST, pinned.status,
+      {...expected, stage:"compare_published_and_fixed_manifest", actual_sha256:actual, actual_size:fixed.byteLength});
+  return {base, manifest, hash, raw};
+}
+
+async function downloadBootstrap(cache) {
+  const {base, manifest, hash, raw} = await fixedBootstrapRelease();
+  const options = {cache:"no-store", mode:"same-origin", redirect:"error"};
+  const entries = new Map(manifest.files.map(entry => [entry?.path, entry]));
+  if (entries.size !== manifest.files.length)
+    throw Object.assign(new Error("Duplicate Bootstrap manifest paths"), {path:MANIFEST});
+  for (const relative of BOOTSTRAP_FILES.values()) {
+    const entry = entries.get(relative);
+    if (!entry || !Number.isSafeInteger(entry.size_bytes) ||
+        entry.size_bytes < 1 || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT || !VERSION.test(entry.sha256))
+      throw Object.assign(new Error("Bootstrap file is absent or its metadata is invalid"), {path:relative});
+  }
+  const files = new Map();
+  for (const [path, relative] of BOOTSTRAP_FILES) {
+    const entry = entries.get(relative);
+    try {
+      const response = await fetch(new URL(relative, base), options);
+      const bytes = await readBootstrapBytes(response, entry.size_bytes);
+      if (!await matchesDistributionBytes(bytes, entry))
+        throw new Error("Bootstrap file integrity check failed");
+      files.set(path, new Response(bytes, {headers:{"Content-Type":response.headers.get("Content-Type") ?? "application/octet-stream"}}));
+    } catch (cause) {
+      throw Object.assign(new Error("Bootstrap file could not be verified", {cause}), {path:relative});
+    }
+  }
+  const marker = await cache.match(manifestUrl().href);
+  const current = marker?.headers.get("X-ReORSG-Manifest-SHA256");
+  const staged = [];
+  try {
+    for (const [path, response] of files) {
+      const url = bootstrapCacheUrl(hash, path);
+      await cache.put(url, response);
+      staged.push(url);
+    }
+    // Publish the reference only after the entire recovery set has been written.
+    await cache.put(manifestUrl().href, new Response(raw, {headers:{"X-ReORSG-Manifest-SHA256":hash}}));
+  } catch (error) {
+    if (current !== hash) {
+      const cleanup = await Promise.allSettled(staged.map(url => cache.delete(url)));
+      if (cleanup.some(result => result.status === "rejected"))
+        console.warn("BOOTSTRAP_STAGE_CLEANUP_FAILED");
+    }
+    throw error;
+  }
+}
+
+async function prepareBootstrapInstall(clientId, request = "bootstrap-prepare", signal, onManifestBoundary) {
+  const repair = request !== "bootstrap-prepare";
+  const state = await self.reorsgClientBuildState();
+  if (!clientId || Boolean(state.active) !== repair || state.pending || state.preparing || state.dictionaryJournal)
+    return {ok:false, reason:"initial_install_unavailable"};
+  if (!repair) return prepareInitialBootstrapInstall(clientId, signal, onManifestBoundary);
+  const activeCacheName = state.active.cacheName;
+  const cached = request !== "bootstrap-replacement-prepare" && activeCacheName && await caches.has(activeCacheName)
+    ? await cachedManifest(await caches.open(activeCacheName), state.active.manifestHash) : null;
+  const legacy = cached?.schema_version === 2 && cached.client_build_id === state.active.id;
+  let release = legacy || request === "bootstrap-replacement-prepare" ? {reason:"fixed_build_unavailable"}
+    : await fixedActiveBootstrapRelease(state.active);
+  const replacing = release.reason === "fixed_build_unavailable";
+  if (replacing) {
+    try { release = await fixedBootstrapRelease(); }
+    catch (error) { return error.bootstrapFailure ?? {ok:false, reason:"replacement_build_unavailable"}; }
+    if (release.manifest.client_build_id === state.active.id)
+      return {ok:false, reason:release.hash === state.active.manifestHash
+        ? "fixed_build_unavailable" : "fixed_build_manifest_conflict"};
+  }
+  if (!release.raw) return release;
+  signal?.throwIfAborted();
+  const cache = await caches.open(UPDATE_PREFIX + release.hash);
+  await cache.put(manifestUrl().href, new Response(release.raw, {
+    headers:{"Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":release.hash},
+  }));
+  signal?.throwIfAborted();
+  bootstrapRecoveryReaders.delete(clientId);
+  bootstrapInstallers.set(clientId, release.hash);
+  return {ok:true, id:release.manifest.client_build_id, hash:release.hash,
+    ...(replacing ? {replacing:true, previousId:state.active.id, previousHash:state.active.manifestHash} : {})};
+}
+
+async function prepareInitialBootstrapInstall(clientId, signal, onManifestBoundary) {
+  const available = state => !state.active && !state.pending && !state.preparing && !state.dictionaryJournal;
+  const unavailable = () => ({ok:false, reason:"initial_install_unavailable"});
+  let state = await self.reorsgClientBuildState(current => {
+    signal?.throwIfAborted();
+    if (available(current) && !current.initialStage)
+      return {...current, initialStage:{phase:"selecting"}};
+  });
+  if (!available(state)) return unavailable();
+  if (state.initialStage?.phase === "selecting") {
+    const release = await fixedBootstrapRelease(signal, () => onManifestBoundary?.("headers"));
+    signal?.throwIfAborted();
+    const stage = {phase:"staged", id:release.manifest.client_build_id, manifestHash:release.hash};
+    await cacheInitialManifest(stage, release.raw);
+    state = await self.reorsgClientBuildState(current => {
+      signal?.throwIfAborted();
+      if (available(current) && current.initialStage?.phase === "selecting")
+        return {...current, initialStage:stage};
+    });
+  } else onManifestBoundary?.("resume");
+  signal?.throwIfAborted();
+  if (!available(state)) return unavailable();
+  const stage = state.initialStage;
+  if (stage?.phase !== "staged" || !validBootstrapBuildId(stage.id) ||
+      !VERSION.test(stage.manifestHash)) return {ok:false, reason:"invalid_initial_stage"};
+  const {id, manifestHash:hash} = stage;
+  const cache = await caches.open(UPDATE_PREFIX + hash);
+  const manifest = await cachedManifest(cache, hash) ?? await restoreFixedManifest(cache, stage);
+  signal?.throwIfAborted();
+  if (manifest?.schema_version !== 3 || manifest.client_build_id !== id) {
+    const fixed = await fixedActiveBootstrapRelease(stage, signal);
+    if (!fixed.raw) return fixed;
+    signal?.throwIfAborted();
+    await cacheInitialManifest(stage, fixed.raw);
+  } else {
+    await validateBootstrapManifestIdentity(manifest, `builds/${id}/${MANIFEST}`, undefined, {
+      stage:"validate_manifest_schema", source:"cache", expected_sha256:hash,
+    });
+  }
+  signal?.throwIfAborted();
+  bootstrapRecoveryReaders.delete(clientId);
+  bootstrapInstallers.set(clientId, hash);
+  return {ok:true, id, hash};
+}
+
+async function cacheInitialManifest({manifestHash}, raw) {
+  const cache = await caches.open(UPDATE_PREFIX + manifestHash);
+  await cache.put(manifestUrl().href, new Response(raw, {headers:{
+    "Content-Type":"application/json", "X-ReORSG-Manifest-SHA256":manifestHash,
+  }}));
+}
+
+async function fixedActiveBootstrapRelease({id, manifestHash:hash}, signal) {
+  if (!validBootstrapBuildId(id) || !VERSION.test(hash))
+    return {ok:false, reason:"invalid_active_reference"};
+  const path = `builds/${id}/${MANIFEST}`;
+  const response = await fetch(bootstrapUrl(path), {
+    cache:"no-store", mode:"same-origin", redirect:"error", signal,
+  });
+  const logContext = {stage:"fetch_fixed_manifest", expected_build_id:id, expected_sha256:hash};
+  const failure = (reason, detail = {}) => ({ok:false, reason, path, httpStatus:response.status,
+    logContext:{...logContext, ...detail}});
+  if (!response.ok) return failure([404, 410].includes(response.status)
+    ? "fixed_build_unavailable" : "fixed_build_manifest_request_failed");
+  const raw = await readBootstrapManifestBytes(response, path);
+  const actual = await sha256(raw);
+  if (actual !== hash) return failure("fixed_build_manifest_conflict", {
+    stage:"verify_fixed_manifest", actual_sha256:actual, actual_size:raw.byteLength,
+  });
+  const manifest = await parseBootstrapManifest(raw, path, response.status);
+  if (manifest.client_build_id !== id)
+    return failure("client_build_id_mismatch", {
+      stage:"validate_manifest_schema", actual_build_id:manifest.client_build_id,
+    });
+  return {raw, hash, manifest};
+}
+
+async function serveBootstrapInstallFile(clientId, hash, request) {
+  const install = bootstrapInstallers.get(clientId) === hash;
+  const recovery = bootstrapRecoveryReaders.get(clientId);
+  const name = install ? UPDATE_PREFIX + hash : recovery?.manifestHash === hash ? recovery.cacheName : null;
+  if (!name || !await caches.has(name)) return Response.error();
+  if (!install) {
+    const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
+    if (active?.id !== recovery.id || active.manifestHash !== hash || pending || preparing || dictionaryJournal) {
+      bootstrapRecoveryReaders.delete(clientId);
+      return Response.error();
+    }
+  }
+  const relative = request.url.slice(bootstrapUrl(`__bootstrap_install/${hash}/`).length);
+  const cache = await caches.open(name);
+  const manifest = await cachedManifest(cache, hash) ??
+    (install ? null : await restoreFixedManifest(cache, recovery, false));
+  const entry = manifest?.files.find(file => file.path === "./" + relative);
+  if (!entry || !entryUrls([entry]).has(bootstrapUrl(relative))) return Response.error();
+  const verified = await verifiedBootEntry(cache, entry) ??
+    (install && manifest.schema_version === 3 ? await restoreFixedEntry(cache, manifest.client_build_id, entry) : null);
+  if (verified) return verified;
+  if (!install) return manifest.schema_version === 3
+    ? await restoreFixedEntry(cache, recovery.id, entry, false) ?? Response.error() : Response.error();
+  const source = bootstrapUrl(`builds/${manifest.client_build_id}/${relative}`);
+  const received = await fetch(source, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  const bytes = await readBootstrapBytes(received, entry.size_bytes);
+  if (!await matchesDistributionBytes(bytes, entry)) return Response.error();
+  const response = new Response(bytes, {headers:{"Content-Type":received.headers.get("Content-Type") ?? "application/octet-stream"}});
+  await cache.put(bootstrapUrl(relative), response.clone());
+  return response;
+}
+
+async function prepareBootstrapRecovery(clientId) {
+  bootstrapRecoveryReaders.delete(clientId);
+  const {active, pending, preparing, dictionaryJournal} = await self.reorsgClientBuildState();
+  if (pending || preparing || dictionaryJournal)
+    return {ok:false, reason:"saved_recovery_update_in_progress"};
+  if (!clientId || !active)
+    return {ok:false, reason:"saved_recovery_build_unavailable"};
+  const cache = await caches.open(active.cacheName);
+  const manifest = await cachedManifest(cache, active.manifestHash) ?? await restoreFixedManifest(cache, active, false);
+  const entry = manifest?.files.find(file => file.path === "./data/bootstrap-quest-recovery.js");
+  if (manifest?.client_build_id !== active.id || !entry || (!await bootEntryVerified(cache, entry) &&
+      (manifest.schema_version !== 3 || !await restoreFixedEntry(cache, active.id, entry, false))))
+    return {ok:false, reason:"saved_recovery_build_unavailable"};
+  bootstrapInstallers.delete(clientId);
+  bootstrapRecoveryReaders.set(clientId, active);
+  return {ok:true, id:active.id, hash:active.manifestHash};
+}
+
+async function readBootstrapFile(path) {
+  if (!BOOTSTRAP_FILES.has(path) || !await caches.has(BOOTSTRAP_CACHE)) return null;
+  const cache = await caches.open(BOOTSTRAP_CACHE);
+  const marker = await cache.match(manifestUrl().href);
+  const revision = marker?.headers.get("X-ReORSG-Manifest-SHA256") ?? "";
+  if (!VERSION.test(revision)) return null;
+  const manifest = await cachedManifest(cache, revision);
+  const entry = manifest?.files.find(file => file.path === BOOTSTRAP_FILES.get(path));
+  if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+  const response = await cache.match(bootstrapCacheUrl(revision, path)) ?? await cache.match(bootstrapUrl(path));
+  return verifiedCachedBootResponse(response, entry);
+}
+
+async function readActiveBootstrapFile(path) {
+  if (!BOOTSTRAP_FILES.has(path) || typeof self.reorsgClientBuildState !== "function") return null;
+  const {active} = await self.reorsgClientBuildState();
+  if (!active) return null;
+  const cache = await caches.has(active.cacheName) ? await caches.open(active.cacheName) : null;
+  const cached = cache && await cachedManifest(cache, active.manifestHash);
+  const manifest = cached ?? await restoreFixedManifest(cache, active, false);
+  if (manifest?.schema_version !== 3 || manifest.client_build_id !== active.id) return null;
+  let selected = null;
+  for (const [name, relative] of BOOTSTRAP_FILES) {
+    const entry = manifest.files.find(file => file.path === relative);
+    if (!entry && name === BOOTSTRAP_STYLE && path !== name) continue;
+    if (!entry || entry.size_bytes > BOOTSTRAP_MANIFEST_LIMIT) return null;
+    const cachedResponse = cache && await verifiedCachedBootResponse(await cache.match(bootstrapUrl(relative)), entry);
+    const response = cachedResponse ?? await restoreFixedEntry(cache, active.id, entry, false);
+    if (!response) return null;
+    if (name === path) selected = response;
+  }
+  return selected;
+}
+
+function initialBuildOptionalEntry(entry) {
+  const optionalScene = entry.kind === "scene_json" &&
+      /^\.\/assets\/scene\/[a-z][a-z0-9_]*\.json$/.test(entry.path) &&
+      !FIXED_BUILD_STARTUP_SCENES.some(([path]) => path === entry.path);
+  const gacha = entry.kind === "gacha_json" &&
+    /^\.\/assets\/gacha\/gacha_(rare|normal)_(0|[1-9][0-9]*)\.json$/.test(entry.path);
+  const quest = (entry.kind === "quest_json" && /^\.\/assets\/quest\/(0|[1-9][0-9]*)\.json$/.test(entry.path)) ||
+    (entry.kind === "quest_metadata_json" && /^\.\/assets\/data\/quest_metadata\/(0|[1-9][0-9]*)\.json$/.test(entry.path));
+  return optionalScene || gacha || quest;
+}
+
+async function adoptFixedBuild(candidate, clientId, deadline) {
+  if (!VERSION.test(candidate?.manifestHash) ||
+      candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+    return {ok:false, reason:"initial_build_mismatch"};
+  if (bootstrapInstallers.get(clientId) !== candidate.manifestHash || !VERSION.test(candidate.dictionary?.manifest_sha256))
+    return {ok:false, reason:"initial_build_mismatch"};
+  const cache = await caches.open(candidate.cacheName);
+  const manifest = await cachedManifest(cache, candidate.manifestHash);
+  if (manifest?.client_build_id !== candidate.id ||
+      manifest.schema_version !== 3 || !hasFixedBuildShell(manifest))
+    return {ok:false, reason:"invalid_candidate_cache"};
+  const missingScene = missingFixedEntry(manifest, FIXED_BUILD_STARTUP_SCENES);
+  if (missingScene) return {ok:false, reason:"invalid_candidate_cache", path:missingScene[0],
+    logContext:{stage:"verify_startup_scene_manifest", diagnostic:"missing_manifest_entry"}};
+  if (!manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version) ||
+      candidate.active_revision !== 1 || !Number.isSafeInteger(candidate.dictionary.generation_id) ||
+      candidate.dictionary.generation_id < 1 || !VERSION.test(candidate.gameAssetsHash))
+    return {ok:false, reason:"invalid_initial_dictionary"};
+  for (const entry of manifest.files) {
+    if (initialBuildOptionalEntry(entry) &&
+        !await cache.match(new URL(entry.path, self.location).href)) continue;
+    if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache", path:entry.path,
+      logContext:{stage:"verify_initial_build_cache", diagnostic:"missing_or_invalid_cached_file",
+        expected_sha256:entry.sha256, expected_size:entry.size_bytes}};
+  }
+  const state = await self.reorsgClientBuildState(current => {
+    const stage = current.initialStage;
+    const sameStage = stage?.phase === "staged" &&
+      stage.id === candidate.id && stage.manifestHash === candidate.manifestHash;
+    const sameDictionary = stage?.dictionary?.hash === candidate.dictionary.manifest_sha256 &&
+      stage.dictionary.generation_id === candidate.dictionary.generation_id;
+    if (sameStage && sameDictionary && Date.now() < deadline && !current.active && !current.pending &&
+        !current.preparing && !current.dictionaryJournal)
+      return {...current, initialStage:null, active:candidate, committed:{...current.committed, [candidate.id]:candidate.manifestHash}};
+  });
+  const adopted = state.active?.manifestHash === candidate.manifestHash &&
+    state.active.dictionary?.generation_id === candidate.dictionary.generation_id;
+  if (adopted) bootstrapInstallers.delete(clientId);
+  return {ok:adopted};
+}
+
+async function reserveDictionaryUpdate(clientId, deadline) {
+  const state = await self.reorsgClientBuildState(current => {
+    if (Number.isSafeInteger(deadline) && Date.now() < deadline &&
+        current.active && !current.pending && !current.preparing && !current.dictionaryJournal)
+      return {...current, preparing:{owner:clientId, peers:[], mode:"dictionary"}};
+  });
+  if (state.preparing?.owner !== clientId || state.preparing.mode !== "dictionary")
+    return {ok:false, reason:"another_update_active"};
+  const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+  if (Date.now() >= deadline || windows.some(client => client.id !== clientId && client.url.startsWith(self.registration.scope))) {
+    await releaseBuildPeers(clientId);
+    return {ok:false, reason:"other_client_open"};
+  }
+  return {ok:true, clientId};
+}
+
+async function commitDictionaryUpdate(clientId, {baseDictionary, baseRevision, dictionary, operation, expectedRevision, deadline}) {
+  if (!Number.isSafeInteger(dictionary?.dictionary_version) || !VERSION.test(dictionary?.manifest_sha256) ||
+      !Number.isSafeInteger(dictionary.generation_id) || dictionary.generation_id < 1)
+    return {ok:false, reason:"invalid_dictionary_candidate"};
+  let committed = false;
+  await self.reorsgClientBuildState(current => {
+    const active = current.active;
+    const revision = active?.active_revision ?? active?.dictionary?.active_revision;
+    const journal = current.dictionaryJournal;
+    if (!Number.isSafeInteger(deadline) || Date.now() >= deadline || current.pending ||
+        current.preparing?.owner !== clientId || current.preparing.mode !== "dictionary" ||
+        active?.manifestHash !== expectedRevision || active.dictionary?.generation_id !== baseDictionary ||
+        revision !== baseRevision || !Number.isSafeInteger(revision + 1) ||
+        dictionary.dictionary_version <= active.dictionary.dictionary_version ||
+        (journal?.id ?? null) !== operation ||
+        (journal && (journal.owner !== clientId || journal.plan.next.manifest_sha256 !== dictionary.manifest_sha256)))
+      return;
+    committed = true;
+    return {...current, active:{...active, dictionary, active_revision:revision + 1}, dictionaryJournal:null};
+  });
+  return {ok:committed};
+}
+
+async function beginClientBuildTrial(clientId, {type, candidate, deadline, expectedActiveRevision, expectedBuildId, expectedRevision, dictionaryOperation}) {
+  const windows = await self.clients.matchAll({type:"window", includeUncontrolled:true});
+  const scope = self.registration.scope;
+  const others = windows.filter(client => client.id !== clientId && client.url.startsWith(scope));
+  if (type === "client-build-owner") return freezeBuildPeers(clientId, others);
+  const readiness = await self.reorsgClientBuildState();
+  if (readiness.preparing?.owner !== clientId || others.some(client => !readiness.preparing.peers.includes(client.id))) {
+    for (const client of others) client.postMessage({type:"client-build-close-window"});
+    return {ok:false, reason:"other_client_open"};
+  }
+  const baseActiveRevision = readiness.active?.active_revision ?? 0;
+  if (expectedActiveRevision !== undefined && expectedActiveRevision !== baseActiveRevision)
+    return {ok:false, reason:"active_build_changed"};
+  if (candidate?.id !== CLIENT_BUILD_ID || !VERSION.test(candidate?.manifestHash) ||
+      candidate.cacheName !== UPDATE_PREFIX + candidate.manifestHash ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline)
+    return {ok:false, reason:"worker_build_mismatch"};
+  const cache = await caches.open(candidate.cacheName);
+  const manifest = await cachedManifest(cache, candidate.manifestHash);
+  if (manifest?.client_build_id !== candidate.id ||
+      (manifest.schema_version === 3 && !hasFixedBuildShell(manifest)))
+    return {ok:false, reason:"invalid_candidate_cache"};
+  if (manifest.schema_version === 3 && (!VERSION.test(candidate.dictionary?.manifest_sha256) ||
+      !Number.isSafeInteger(candidate.dictionary.dictionary_version) || candidate.dictionary.dictionary_version < 1 ||
+      !manifest.supported_dictionary_schema_versions?.includes(candidate.dictionary.dictionary_schema_version)))
+    return {ok:false, reason:"invalid_candidate_dictionary"};
+  if (manifest.schema_version === 3) {
+    const previous = readiness.active;
+    if (!previous || !await caches.has(previous.cacheName)) return {ok:false, reason:"trial_supervisor_unavailable"};
+    const previousCache = await caches.open(previous.cacheName);
+    const previousManifest = await cachedManifest(previousCache, previous.manifestHash);
+    const supervisor = previousManifest?.files.find(file => file.path === "./data/isolated-title-trial.js");
+    if (!supervisor || !await bootEntryVerified(previousCache, supervisor))
+      return {ok:false, reason:"trial_supervisor_unavailable"};
+  }
+  for (const entry of manifest.files) {
+    if (!await bootEntryVerified(cache, entry)) return {ok:false, reason:"invalid_candidate_cache"};
+  }
+  const legacy = await activeCache();
+  const trialId = crypto.randomUUID();
+  const state = await self.reorsgClientBuildState(current => {
+    const journal = current.dictionaryJournal;
+    const oldDictionary = current.active?.dictionary;
+    const nextDictionary = candidate.dictionary;
+    const currentVersion = oldDictionary?.dictionary_version;
+    if (Date.now() >= deadline || current.pending || current.preparing?.owner !== clientId ||
+        (current.active?.manifestHash ?? cacheRevision(legacy ?? "")) !== expectedRevision ||
+        (current.active?.active_revision ?? 0) !== baseActiveRevision ||
+        (currentVersion && manifest.schema_version === 3 &&
+          (nextDictionary.dictionary_version < currentVersion ||
+            (nextDictionary.dictionary_version === currentVersion &&
+              nextDictionary.manifest_sha256 !== oldDictionary.manifest_sha256))) ||
+        (journal?.id ?? null) !== dictionaryOperation ||
+        (journal && (journal.owner !== clientId || journal.revision !== candidate.manifestHash ||
+          journal.plan.next.generation_id !== nextDictionary?.generation_id)))
+      return;
+    return {...current, pending:{id:trialId, candidate, expiresAt:trialClock() + UPDATE_TRIAL_BOOT_TIMEOUT_MS,
+      previous:current.active, previousCache:legacy,
+      baseActiveRevision,
+      previousBuildId:expectedBuildId, previousRevision:expectedRevision, owner:clientId, bootClient:null}};
+  });
+  return state.pending?.id === trialId
+    ? {ok:true, trialId, expiresAt:state.pending.expiresAt} : {ok:false, reason:"active_build_changed"};
+}
+
+async function handleBuildMessage(event) {
+  const {type, candidate, deadline} = event.data;
+  const clientId = event.source?.id;
+  if (!clientId) return {ok:false, reason:"missing_client"};
+  if (type === "client-build-status") {
+    const state = await self.reorsgClientBuildState();
+    const trial = state.pending?.bootClient === clientId ? state.pending : null;
+    return {ok:true, active:trial?.candidate ?? state.active, pending:Boolean(trial), trialId:trial?.id,
+      baseRevision:trial?.previousRevision};
+  }
+  if (type === "client-build-adopt-fixed") return adoptFixedBuild(candidate, clientId, deadline);
+  if (type === "client-build-release") {
+    await releaseBuildPeers(clientId);
+    return {ok:true};
+  }
+  if (type === "dictionary-update-owner") return reserveDictionaryUpdate(clientId, deadline);
+  if (type === "dictionary-update-commit") return commitDictionaryUpdate(clientId, event.data);
+  if (type === "client-build-owner" || type === "client-build-begin")
+    return beginClientBuildTrial(clientId, event.data);
+  return settleClientBuildTrial(clientId, event.data);
+}
+
+function trialMessageTransition(current, clientId, message) {
+  const {type, buildId} = message;
+  const pending = current.pending;
+  if (!pending || pending.id !== message.trialId || pending.candidate?.id !== buildId) return;
+  if ((type === "client-build-confirm" && pending.bootClient === clientId ||
+       type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) &&
+      trialClock() >= pending.expiresAt) {
+    return {state:interruptedTrial(current, pending, "candidate_startup_timeout"), expired:true};
+  }
+  if (type === "client-build-confirm" && pending.bootClient === clientId &&
+      message.manifestHash === pending.candidate.manifestHash &&
+      message.dictionaryGeneration === pending.candidate.dictionary?.generation_id &&
+      message.dictionaryHash === (pending.candidate.dictionary?.manifest_sha256 ?? null) &&
+      message.baseRevision === pending.previousRevision &&
+      (current.active?.manifestHash ?? pending.previousRevision) === pending.previousRevision &&
+      (current.active?.active_revision ?? 0) === pending.baseActiveRevision &&
+      Number.isSafeInteger(pending.baseActiveRevision + 1) &&
+      trialClock() < pending.expiresAt) {
+    const peers = current.preparing?.peers;
+    return {state:{...current, active:{...pending.candidate, active_revision:pending.baseActiveRevision + 1},
+      pending:null, dictionaryJournal:null, preparing:null,
+      committed:{...current.committed, [buildId]:pending.candidate.manifestHash},
+      retired:pinRetiredClients(current.retired, peers, pending.previous?.cacheName ?? pending.previousCache)}};
+  }
+  if (type === "client-build-rollback" && [pending.bootClient, pending.owner].includes(clientId)) {
+    const diagnostic = /^[a-z0-9_]{1,80}$/.test(message.diagnostic ?? "")
+      ? message.diagnostic : "candidate_startup_failed";
+    const path = typeof message.path === "string" ? message.path.replace(/^\.\//, "") : "";
+    const knownTrialPath = /^(?:assets\/(?:scene|fallback_assets)\/[a-zA-Z0-9_][a-zA-Z0-9_. -]{0,155}\.(?:json|png)|pkg\/reorsg_client_bg\.wasm|game_assets_manifest\.json|static_manifest\.json|index\.html)$/;
+    return {state:interruptedTrial(current, pending, diagnostic, knownTrialPath.test(path) ? path : undefined)};
+  }
+}
+
+async function settleClientBuildTrial(clientId, message) {
+  let outcome;
+  await self.reorsgClientBuildState(current => {
+    const transition = trialMessageTransition(current, clientId, message);
+    if (!transition) return;
+    outcome = {...transition, peers:current.preparing?.peers};
+    return transition.state;
+  });
+  if (!outcome) return {ok:false};
+  trialWatchdogs.get(message.trialId)?.();
+  if (outcome.peers) await notifyBuildPeers(outcome.peers, "client-build-reload");
+  if (outcome.expired && message.type === "client-build-confirm")
+    return {ok:false, reason:"candidate_startup_timeout"};
+  return {ok:true};
+}
+
+function trialClock() {
+  return performance.timeOrigin + performance.now();
+}
+
+function interruptedTrial(state, pending, diagnostic, path) {
+  return {...state, active:pending.previous, pending:null, preparing:null,
+    interrupted:{trialId:pending.id, oldId:pending.previousBuildId, oldHash:pending.previousRevision,
+      newId:pending.candidate?.id ?? state.active?.id,
+      newHash:pending.candidate?.manifestHash ?? state.active?.manifestHash, diagnostic, ...(path ? {path} : {})}};
+}
+
+async function superviseTrial({trialId, expiresAt}) {
+  const expired = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(true), Math.max(0, Math.ceil(expiresAt - trialClock())));
+    trialWatchdogs.set(trialId, () => {
+      clearTimeout(timer);
+      resolve(false);
+    });
+  });
+  trialWatchdogs.delete(trialId);
+  if (!expired) return;
+  let rollback;
+  await self.reorsgClientBuildState(state => {
+    if (state.pending?.id !== trialId || trialClock() < state.pending.expiresAt) return;
+    rollback = {client:state.pending.bootClient ?? state.pending.owner, peers:state.preparing?.peers ?? []};
+    return interruptedTrial(state, state.pending, "candidate_startup_timeout");
+  });
+  if (!rollback) return;
+  await notifyBuildPeers(rollback.peers, "client-build-reload");
+  const client = await self.clients.get(rollback.client);
+  if (client) await client.navigate(self.registration.scope);
+}
+
+function pinRetiredClients(retired, peers, cache) {
+  return {...retired, ...Object.fromEntries((peers ?? []).map(id => [id, cache]))};
+}
+
+async function notifyBuildPeers(peers, type) {
+  for (const id of peers) {
+    try {
+      const client = await self.clients.get(id);
+      client?.postMessage({type});
+    } catch (error) {
+      console.warn("CLIENT_BUILD_PEER_NOTIFICATION_FAILED", error.name);
+    }
+  }
+}
+
+function freezeBuildPeer(client) {
+  return new Promise(resolve => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => finish(false), 3000);
+    function finish(stopped) {
+      clearTimeout(timeout);
+      channel.port1.close();
+      resolve(stopped);
+    }
+    channel.port1.onmessage = event => finish(event.data?.stopped === true);
+    try { client.postMessage({type:"client-build-freeze"}, [channel.port2]); }
+    catch { channel.port2.close(); finish(false); }
+  });
+}
+
+async function freezeBuildPeers(owner, others) {
+  const peers = others.map(client => client.id);
+  const state = await self.reorsgClientBuildState(current => {
+    if (!current.pending && !current.preparing && !current.dictionaryJournal)
+      return {...current, preparing:{owner, peers}};
+  });
+  if (state.preparing?.owner !== owner) return {ok:false, reason:"another_update_active"};
+  const results = await Promise.all(others.map(freezeBuildPeer));
+  if (results.every(Boolean)) return {ok:true, clientId:owner};
+  await releaseBuildPeers(owner);
+  await notifyBuildPeers(peers.filter((_id,index) => !results[index]), "client-build-close-window");
+  return {ok:false, reason:"other_client_open"};
+}
+
+async function releaseBuildPeers(owner) {
+  let peers;
+  await self.reorsgClientBuildState(state => {
+    if (state.pending || state.preparing?.owner !== owner) return;
+    peers = state.preparing.peers;
+    return {...state, preparing:null};
+  });
+  if (peers) await notifyBuildPeers(peers, "client-build-reload");
+}
+
+async function cacheForClient(event) {
+  if (typeof indexedDB === "undefined") return activeCache();
+  let state = await self.reorsgClientBuildState();
+  if (event.request.mode === "navigate" && !state.pending && state.preparing) {
+    if (await self.clients.get(state.preparing.owner)) return false;
+    await releaseBuildPeers(state.preparing.owner);
+    state = await self.reorsgClientBuildState();
+  }
+  if (event.request.mode === "navigate" && !state.pending && state.dictionaryJournal &&
+      await self.clients.get(state.dictionaryJournal.owner))
+    return false;
+  if (event.request.mode === "navigate" && event.resultingClientId && state.pending) {
+    const observed = state.pending;
+    const trialId = new URL(event.request.url).searchParams.get("client_trial");
+    const expired = trialClock() >= observed.expiresAt;
+    const lost = observed.bootClient && (event.replacesClientId === observed.bootClient ||
+      !await self.clients.get(observed.bootClient));
+    let peers;
+    state = await self.reorsgClientBuildState(current => {
+      const pending = current.pending;
+      if (!pending || pending.id !== observed.id || pending.bootClient !== observed.bootClient) return;
+      if (expired || lost || !pending.candidate) {
+        peers = current.preparing?.peers;
+        return interruptedTrial(current, pending, expired ? "candidate_startup_timeout" : "candidate_startup_interrupted");
+      }
+      if (trialId === pending.id && !pending.bootClient &&
+          (!event.replacesClientId || event.replacesClientId === pending.owner))
+        return {...current, pending:{...pending, bootClient:event.resultingClientId}};
+    });
+    if (!state.pending) trialWatchdogs.get(observed.id)?.();
+    if (peers) await notifyBuildPeers(peers, "client-build-reload");
+  }
+  if (state.pending) {
+    if (state.pending.bootClient === (event.resultingClientId || event.clientId))
+      return state.pending.previous?.cacheName ?? state.pending.previousCache;
+    if (event.request.mode === "navigate") return false;
+    return state.pending.previous?.cacheName ?? state.pending.previousCache;
+  }
+  if (event.request.mode !== "navigate" && state.retired?.[event.clientId]) return state.retired[event.clientId];
+  return state.active?.cacheName ?? activeCache();
+}
+
+async function activateDistribution(event) {
+  const {version, operationId, deadline, replacement} = event.data;
+  if (!Number.isSafeInteger(operationId) || operationId < 1 ||
+      !Number.isSafeInteger(deadline) || Date.now() >= deadline) return false;
+  const name = PREFIX + version;
+  const cache = await caches.open(name);
+  const control = await caches.open(CONTROL_CACHE);
+  const current = await activeCache();
+  if (!await matchesActivation(control, event.data, current) ||
+      !await bootCacheVerified(cache, name).catch(() => false)) return false;
+  const commit = async () => {
+    if (replacement) {
+      const windows = await self.clients.matchAll({type:"window",includeUncontrolled:true});
+      if (!event.source?.id || windows.some(client => client.id !== event.source.id)) return false;
+    }
+    if (!await matchesActivation(control, event.data, current) || await activeCache() !== current ||
+        Date.now() >= deadline)
+      return false;
+    await control.put(new URL(ACTIVE_POINTER, self.location), new Response(name));
+    return true;
+  };
+  if (!navigator.locks) return false;
+  return navigator.locks.request(STATIC_ACTIVATION_LOCK, {mode:"exclusive"}, commit);
+}
+async function fetchDistributionFile(request, event) {
+  const scope = new URL("./", self.location).href;
+  const installer = request.url.startsWith(scope) &&
+    /^__bootstrap_install\/([a-f0-9]{64})\//.exec(request.url.slice(scope.length));
+  if (installer) return serveBootstrapInstallFile(event.clientId, installer[1], request);
+  const probe = request.url.startsWith(scope) &&
+    /^__build_probe\/([a-f0-9]{64})\/frame\.html$/.exec(request.url.slice(scope.length));
+  if (probe) return request.mode === "navigate" ? buildSaveProbeFrame(probe[1]) : Response.error();
+  const titleTrial = request.url.startsWith(scope) &&
+    /^__build_probe\/([a-f0-9]{64})\/title\.html$/.exec(request.url.slice(scope.length));
+  if (titleTrial) return request.mode === "navigate" ? buildTitleTrialFrame(titleTrial[1]) : Response.error();
+  if (request.headers.get("X-ReORSG-Dictionary-Release") === "1") {
+    const relative = request.url.slice(new URL("./", self.location).href.length);
+    const permitted = /^(?:asset_dictionary_manifest\.json|dictionaries\/[1-9][0-9]*\/(?:asset_dictionary_manifest\.json|(?:css|exportjson|hca|html|jpg|js|json|plist|png|usm)\/assets_dict\.json))$/;
+    if (!request.url.startsWith(new URL("./", self.location).href) || !permitted.test(relative)) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  if (request.headers.get("X-ReORSG-Update-Policy") === "1") {
+    if (request.url !== new URL("./config.cfg", self.location).href) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  if (request.headers.get("X-ReORSG-Update-Manifest") === "1") {
+    const fixedPath = request.url.startsWith(scope) && /^builds\/[1-9][0-9]{0,14}\/static_manifest\.json$/
+      .test(request.url.slice(scope.length));
+    if (request.method !== "GET" || (request.url !== manifestUrl().href && !fixedPath)) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  const revisionHeader = request.headers.get("X-ReORSG-Update-Revision");
+  if (revisionHeader != null) {
+    if (!VERSION.test(revisionHeader) || !await allowedCandidateUrl(request.url, revisionHeader))
+      return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  if (request.headers.get("X-ReORSG-Redownload") === "1") {
+    if (!request.url.startsWith(scope)) return Response.error();
+    return fetch(request, {cache:"no-store", mode:"same-origin", redirect:"error"});
+  }
+  const requested = new URL(request.url);
+  if (request.mode === "navigate" && requested.pathname === new URL("client.html", scope).pathname)
+    return Response.redirect(scope, 302);
+  if (requested.href.startsWith(scope) && !requested.searchParams.has("client_trial")) {
+    const local = requested.pathname.slice(new URL(scope).pathname.length);
+    const bootstrapPath = local || "index.html";
+    const confirmed = await readActiveBootstrapFile(bootstrapPath).catch(error => {
+      console.warn("ACTIVE_BOOTSTRAP_UNAVAILABLE", error.name);
+      return null;
+    });
+    const recovery = confirmed ?? await readBootstrapFile(bootstrapPath);
+    if (recovery && (local !== "manifest.webmanifest" || request.mode !== "navigate")) return recovery;
+    if (bootstrapPath === BOOTSTRAP_STYLE) return Response.error();
+  }
+  const name = await cacheForClient(event);
+  if (name === false)
+    return new Response("Clientを更新中です。更新が終わってから開き直してください。", {
+      status:503, headers:{"Content-Type":"text/plain; charset=utf-8"},
+    });
+  const prefix = new URL("builds/", scope).pathname;
+  const fixed = requested.href.startsWith(scope) && requested.pathname.startsWith(prefix) &&
+    /^([1-9][0-9]{0,14})\/(.*)$/.exec(requested.pathname.slice(prefix.length));
+  if (!name) return fixed ? Response.error() : fetch(request);
+  const revision = name.startsWith(UPDATE_PREFIX) ? name.slice(UPDATE_PREFIX.length) : cacheRevision(name);
+  if (revision === null) return Response.error();
+  const cache = await caches.open(name);
+  const url = new URL(request.url);
+  if (request.mode === "navigate") url.searchParams.delete("client_trial");
+  if (url.pathname.endsWith("/")) url.pathname += "index.html";
+  const manifestLocation = manifestUrl();
+  const manifest = await cachedManifest(cache, revision) ??
+    (fixed ? await restoreFixedManifest(cache, {id:Number(fixed[1]), manifestHash:revision}) : null);
+  if (fixed) {
+    if (manifest?.schema_version !== 3 || manifest.client_build_id !== Number(fixed[1])) return Response.error();
+    if (fixed[2] === "manifest.webmanifest") return Response.redirect(new URL(fixed[2], scope).href, 302);
+    const logical = new URL(fixed[2] || "index.html", scope);
+    if (!logical.href.startsWith(scope)) return Response.error();
+    url.pathname = logical.pathname;
+  }
+  // Boot cached recovery code even if its manifest needs to be downloaded again.
+  if (!manifest && url.pathname === manifestLocation.pathname) return Response.error();
+  const saved = await cache.match(url.href);
+  const managed = manifest?.files.find(entry => {
+    const expected = new URL(entry.path, manifestLocation);
+    return expected.origin === url.origin && expected.pathname === url.pathname;
+  });
+  if (fixed && !managed && url.pathname !== manifestLocation.pathname) return Response.error();
+  if (saved) {
+    if (!fixed || !managed || !FIXED_BUILD_EXECUTABLE_KINDS.has(managed.kind)) return saved;
+    const verified = await verifiedCachedBootResponse(saved, managed);
+    if (verified) return verified;
+  }
+  if (!manifest) return Response.error();
+  if (fixed && managed && !url.search) {
+    const restored = await restoreFixedEntry(cache, manifest.client_build_id, managed);
+    if (restored) return restored;
+  }
+  // An absent Active file must not come from a newer deployment.
+  return fixed || managed || name.startsWith(UPDATE_PREFIX) ? Response.error() : fetch(request);
+}
+
+async function buildSaveProbeFrame(revision) {
+  const name = UPDATE_PREFIX + revision;
+  if (!await caches.has(name)) return Response.error();
+  const cache = await caches.open(name);
+  const manifest = await cachedManifest(cache, revision);
+  if (!manifest) return Response.error();
+  const nonce = crypto.randomUUID();
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Save compatibility check</title>
+<script nonce="${nonce}">
+addEventListener("message", function receive(event) {
+  if (event.source !== parent || event.ports.length !== 1) return;
+  removeEventListener("message", receive);
+  const result = event.ports[0];
+  if (self.origin !== "null") {
+    result.postMessage({ok:false});
+    return;
+  }
+  const {runner, ...input} = event.data;
+  const program = URL.createObjectURL(new Blob([runner], {type:"text/javascript"}));
+  let worker;
+  function finish(message) {
+    worker?.terminate();
+    URL.revokeObjectURL(program);
+    result.postMessage({ok:message?.ok === true});
+    result.close();
+  }
+  try {
+    worker = new Worker(program, {type:"module"});
+    worker.onmessage = event => finish(event.data);
+    worker.onerror = () => finish(null);
+    worker.postMessage(input, [input.wasm, input.moduleBytes]);
+  } catch {
+    finish(null);
+  }
+});
+if (self.origin === "null") parent.postMessage({type:"isolated-save-probe-ready"}, "*");
+</script>`, {headers:{
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; worker-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    "Cache-Control":"no-store",
+  }});
+}
+
+async function buildTitleTrialFrame(revision) {
+  const {pending} = await self.reorsgClientBuildState();
+  if (!pending?.bootClient || pending.candidate.manifestHash !== revision || trialClock() >= pending.expiresAt)
+    return Response.error();
+  const nonce = crypto.randomUUID();
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Client Build 試験起動</title>
+<canvas id="scene" width="640" height="360"></canvas><p id="error" hidden></p><p id="loading" hidden></p>
+<script nonce="${nonce}">
+addEventListener("message", async function receive(event) {
+  if (event.source !== parent || event.ports.length !== 2 || self.origin !== "null") return;
+  removeEventListener("message", receive);
+  const [result, assets] = event.ports;
+  const urls = [];
+  try {
+    const imports = Object.create(null);
+    for (const [name, code] of event.data.modules) {
+      const url = URL.createObjectURL(new Blob([code], {type:"text/javascript"}));
+      imports[name] = url;
+      urls.push(url);
+    }
+    const map = document.createElement("script");
+    map.type = "importmap";
+    map.nonce = "${nonce}";
+    map.textContent = JSON.stringify({imports});
+    document.head.append(map);
+    const wasm = await import("reorsg-trial/pkg/reorsg_client.js");
+    await wasm.default({module_or_path:event.data.wasm});
+    const {renderTrialTitle} = await import("reorsg-trial/scene/trial-scene-renderer.js");
+    await renderTrialTitle(wasm, event.data, assets);
+    result.postMessage({ok:true});
+  } catch {
+    result.postMessage({ok:false, diagnostic:"candidate_title_render_failed"});
+  } finally {
+    for (const url of urls) URL.revokeObjectURL(url);
+    assets.close();
+    result.close();
+  }
+});
+if (self.origin === "null") parent.postMessage({type:"isolated-title-trial-ready"}, "*");
+</script>`, {headers:{
+    "Content-Type":"text/html; charset=utf-8",
+    "Content-Security-Policy":`sandbox allow-scripts; default-src 'none'; script-src 'nonce-${nonce}' blob: 'wasm-unsafe-eval'; img-src blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'`,
+    "Cache-Control":"no-store",
+  }});
+}
+
+async function allowedCandidateUrl(url, revision) {
+  const name = UPDATE_PREFIX + revision;
+  if (!await caches.has(name)) return false;
+  if (candidatePolicy?.revision !== revision) {
+    const cache = await caches.open(name);
+    const manifest = await cachedManifest(cache, revision);
+    if (!manifest) return false;
+    const fixedRoot = manifest.schema_version === 3 && Number.isSafeInteger(manifest.client_build_id) &&
+      manifest.client_build_id > 0 ? new URL(`builds/${manifest.client_build_id}/`, self.registration.scope) : null;
+    candidatePolicy = {revision, cache, urls:entryUrls(manifest.files, "./", fixedRoot ?? manifestUrl()), managed:null,
+      inventory:manifest.files.find(entry => entry.path === "./" + GAME_ASSETS_MANIFEST)};
+  }
+  const policy = candidatePolicy;
+  if (policy.urls.has(url)) return true;
+  if (!policy.managed) policy.managed = await managedCandidateUrls(policy.cache, policy.inventory);
+  return policy.managed?.has(url) === true;
+}
+
+function entryUrls(files, prefix = "./", base = manifestUrl()) {
+  const urls = new Set();
+  for (const entry of files) {
+    if (typeof entry?.path !== "string" || !entry.path.startsWith(prefix) ||
+        entry.path.slice(2).split("/").some(part => !part || part === "." || part === "..") ||
+        /[\\%?#:\u0000-\u001f]/.test(entry.path)) continue;
+    const url = new URL(entry.path, base);
+    if (url.origin === base.origin) urls.add(url.href);
+  }
+  return urls;
+}
+
+async function managedCandidateUrls(cache, inventory) {
+  if (!inventory) return null;
+  const response = await cache.match(new URL("./" + GAME_ASSETS_MANIFEST, manifestUrl()));
+  if (!response) return null;
+  const bytes = await response.arrayBuffer();
+  if (!await matchesDistributionBytes(bytes, inventory)) return null;
+  try {
+    const files = JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes)).files;
+    return Array.isArray(files) ? entryUrls(files, "./assets/") : null;
+  } catch {
+    return null;
+  }
+}
+
+self.addEventListener("fetch", event => {
+  if (event.request.method !== "GET" || new URL(event.request.url).origin !== self.location.origin) return;
+  event.respondWith(fetchDistributionFile(event.request, event));
+});

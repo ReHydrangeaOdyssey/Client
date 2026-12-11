@@ -1,0 +1,548 @@
+use reorsg_client::assets::browser_policy::{dictionary, local_path, manifest, resolve};
+use serde_json::json;
+
+#[test]
+fn fixed_build_placement_accepts_pinned_masters_but_rejects_local_data() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let input = |path| {
+        json!({"version":"a".repeat(64), "files":[
+            {"path":path, "size_bytes":12, "sha256":"b".repeat(64)}
+        ]})
+    };
+    let master = input("assets/data/character/character_master.csv");
+    assert_eq!(
+        manifest(&master).unwrap()["invalid_path"],
+        master["files"][0]["path"]
+    );
+    assert!(
+        dispatch("fixedBuildPlacement", &json!([master.to_string()])).unwrap()["files"].is_array()
+    );
+    for local in [
+        "assets/dict/hca/assets_dict.json",
+        "assets/.versions/1/asset.png",
+        "log/error.log",
+    ] {
+        assert_eq!(
+            dispatch("fixedBuildPlacement", &json!([input(local).to_string()])).unwrap()["invalid_path"],
+            local
+        );
+    }
+}
+
+#[test]
+fn scene_dictionary_paths_include_registered_references_and_exclude_non_asset_values() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let scene = json!({
+        "version":2, "scene":"title",
+        "assets":{
+            "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{},
+            "background":{"main":{"file":"./assets/ui/title.png"}},
+            "ui":{"image":{"brand":{"source":{"plist":"./assets/ui/brand.plist","sprite":"unused.png"}}},
+                "button":{}, "toggle button":{"toggle":{"default":"off","events":[{
+                    "type":"show","asset":{"data":{"file":"./assets/ui/nested.png"}}
+                }]}}, "window":{}},
+            "animation":{"spark":{"file":"./assets/effects/spark.ExportJson","key":"idle",
+                "embedded_textures":[{"plist":"./assets/effects/spark.plist"}]}}
+        },
+        "asset_order":["animation.spark","ui.image.brand","ui.toggle button.toggle"], "critical":[], "prefetch":[]
+    });
+    assert_eq!(
+        dispatch("sceneDictionaryPaths", &json!([scene.to_string(), "title"])).unwrap(),
+        json!([
+            "./assets/audio/theme.hca",
+            "./assets/effects/spark.ExportJson",
+            "./assets/effects/spark.plist",
+            "./assets/ui/brand.plist",
+            "./assets/ui/nested.png",
+            "./assets/ui/title.png"
+        ])
+    );
+    assert_eq!(
+        dispatch(
+            "sceneRuntimeDictionaryPaths",
+            &json!([scene.to_string(), "title"])
+        )
+        .unwrap(),
+        json!([
+            ["./assets/audio/theme.hca", "hca", "audio/theme.hca"],
+            [
+                "./assets/effects/spark.ExportJson",
+                "exportjson",
+                "effects/spark.exportjson"
+            ],
+            [
+                "./assets/effects/spark.plist",
+                "plist",
+                "effects/spark.plist"
+            ],
+            ["./assets/ui/brand.plist", "plist", "ui/brand.plist"],
+            ["./assets/ui/nested.png", "png", "ui/nested.png"],
+            ["./assets/ui/title.png", "png", "ui/title.png"]
+        ])
+    );
+}
+
+#[test]
+fn quest_checkpoint_write_record_remains_compatible_with_recovery() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let next = "a".repeat(64);
+    let record = dispatch("createQuestCheckpointWrite", &json!([null, next])).unwrap();
+    assert_eq!(
+        record.as_str().unwrap(),
+        format!(r#"{{"schema_version":1,"previous_sha256":null,"next_sha256":"{next}"}}"#)
+    );
+    let recovery = dispatch("questCheckpointWriteRecovery", &json!([record, next])).unwrap();
+    assert_eq!(recovery, json!({"action":"finish","previous_sha256":null}));
+    assert!(dispatch("createQuestCheckpointWrite", &json!([null, "bad"])).is_err());
+}
+
+#[test]
+fn initial_progress_discovers_only_visible_and_required_assets() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut scene = json!({
+        "version":2, "scene":"scene_downloading",
+        "assets":{
+            "bgm":{"theme":{"file":"./assets/audio/theme.hca"}}, "se":{"idle":{"file":"./assets/audio/idle.hca"}},
+            "background":{"main":{"file":"./assets/ui/progress.png"}},
+            "ui":{"image":{}, "button":{}, "toggle button":{}, "window":{}},
+            "animation":{}
+        },
+        "asset_order":[], "critical":[], "prefetch":["se.idle"]
+    });
+    assert_eq!(
+        dispatch("initialProgressAssetPaths", &json!([scene.to_string()])).unwrap(),
+        json!(["./assets/audio/theme.hca", "./assets/ui/progress.png"])
+    );
+    scene["assets"]["bgm"]["other"] = json!({"file":"./assets/audio/other.hca"});
+    assert_eq!(
+        dispatch("initialProgressAssetPaths", &json!([scene.to_string()])).unwrap(),
+        json!(["./assets/ui/progress.png"])
+    );
+}
+
+#[test]
+fn direct_import_batch_allows_pending_hash_and_requires_verified_commit() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut batch = json!({
+        "schema_version":1, "operation_id":9, "job_id":8, "attempt_id":1,
+        "dictionary_generation_id":3, "phase":"prepared",
+        "items":[{
+            "import_id":1, "mode":"direct", "candidate_group_sha256":null, "approved_at":42,
+            "result_on_commit":null, "reason":null, "entries":[{
+                "destination_path":"./assets/a.png", "new_sha256":null, "new_size_bytes":12,
+                "previous_existed":false, "previous_sha256":null, "backup_path":null,
+                "write_required":true
+            }]
+        }]
+    });
+    let validate = |batch: &serde_json::Value| dispatch("assetImportBatch", &json!([batch]));
+    assert!(validate(&batch).is_ok());
+    let mut competing = batch["items"][0].clone();
+    competing["import_id"] = json!(2);
+    batch["items"].as_array_mut().unwrap().push(competing);
+    assert!(validate(&batch).is_err());
+    batch["items"].as_array_mut().unwrap().pop();
+    batch["phase"] = json!("committed");
+    batch["items"][0]["result_on_commit"] = json!("new_saved");
+    assert!(validate(&batch).is_err());
+    batch["items"][0]["entries"][0]["new_sha256"] = json!("a".repeat(64));
+    assert!(validate(&batch).is_ok());
+    let repair = json!({
+        "schema_version":1,"repair_id":10,"operation_id":9,"phase":"prepared","action":"repair",
+        "scope_import_id":1,"base_phase":"committed","confirmed_at":null,"entries":[{
+            "path":"./assets/a.png","expected_before_sha256":null,"expected_after_sha256":"a".repeat(64),
+            "source_path":"./cache/temp/asset_repair/10/payload","import_id":1
+        }]
+    });
+    let validate_repair =
+        |plan: &serde_json::Value| dispatch("assetRepairOperation", &json!([plan, batch]));
+    assert!(validate_repair(&repair).is_ok());
+    let mut altered = repair.clone();
+    altered["entries"][0]["source_path"] = json!("./cache/temp/asset_ops/8/repair/10/payload");
+    assert!(validate_repair(&altered).is_err());
+    altered = repair.clone();
+    altered["entries"][0]["expected_after_sha256"] = json!("b".repeat(64));
+    assert!(validate_repair(&altered).is_err());
+    altered = repair.clone();
+    altered["entries"][0]["expected_before_sha256"] = json!("a".repeat(64));
+    assert!(validate_repair(&altered).is_err());
+    batch["items"][0]["native_move"] = json!(true);
+    assert!(validate(&batch).is_err());
+}
+
+#[test]
+fn old_writer_can_only_drain_its_own_ticket_after_handover() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let record = json!({
+        "schema_version":1, "writer_epoch":7, "state":"recovering",
+        "tickets":[{
+            "ticket_id":6, "writer_epoch":4, "operation_id":5, "worker_slot":0,
+            "paths":["./assets/a.png", "./cache/temp/asset_ops/5/journal.json"],
+            "state":"issued", "job_id":null, "attempt_id":null
+        }]
+    });
+    let drain = |state: &serde_json::Value, epoch, slot| {
+        dispatch(
+            "drainAssetWriterTicket",
+            &json!([state, {"ticket_id":6,"writer_epoch":epoch,"worker_slot":slot}]),
+        )
+    };
+    assert!(drain(&record, 7, 0).is_err());
+    assert!(drain(&record, 4, 1).is_err());
+    let drained = drain(&record, 4, 0).unwrap();
+    let mut expected = record.clone();
+    expected["tickets"][0]["state"] = json!("drained");
+    assert_eq!(drained, expected);
+    assert!(drain(&drained, 4, 0).is_err());
+
+    let checked = |state: &serde_json::Value| dispatch("assetWriterState", &json!([state]));
+    let mut invalid = record.clone();
+    invalid["tickets"][0]["paths"] = json!(["./assets/../a.png"]);
+    assert!(checked(&invalid).is_err());
+    invalid = record.clone();
+    invalid["tickets"][0]["job_id"] = json!(9);
+    assert!(checked(&invalid).is_err());
+    invalid = record.clone();
+    invalid["tickets"]
+        .as_array_mut()
+        .unwrap()
+        .push(record["tickets"][0].clone());
+    assert!(checked(&invalid).is_err());
+}
+
+#[test]
+fn asset_operation_journal_binds_backup_and_destinations_to_the_operation() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let hash = "a".repeat(64);
+    let mut record = json!({
+        "schema_version":2, "operation_id":5, "kind":"multi_path_import", "phase":"staged",
+        "entries":[
+            {"destination_path":"./assets/a.png","new_sha256":hash,"new_size_bytes":2,
+             "previous_existed":true,"backup_path":"./cache/temp/asset_ops/5/backup/0",
+             "previous_sha256":hash},
+            {"destination_path":"./assets/b.png","new_sha256":hash,"new_size_bytes":2,
+             "previous_existed":false,"backup_path":null,"previous_sha256":null}
+        ]
+    });
+    let validate = |record: &serde_json::Value, id| {
+        dispatch("assetOperationJournal", &json!([record.to_string(), id]))
+    };
+    assert!(validate(&record, 5).is_ok());
+    assert!(validate(&record, 6).is_err());
+    record["entries"][0]["backup_path"] = json!("./cache/temp/asset_ops/6/backup/0");
+    assert!(validate(&record, 5).is_err());
+    record["entries"][0]["backup_path"] = json!("./cache/temp/asset_ops/5/backup/0");
+    record["entries"][1]["destination_path"] = json!("./assets/a.png");
+    assert!(validate(&record, 5).is_err());
+    record["entries"][1]["destination_path"] = json!("./assets/dict/active.json");
+    assert!(validate(&record, 5).is_err());
+}
+
+#[test]
+fn dictionary_cannot_grant_managed_or_traversing_paths() {
+    assert_eq!(dictionary(&json!({}), "png").unwrap(), json!([]));
+    let entry = |path| json!({"hero.png":{"path":path,"paths":{}}});
+    assert_eq!(
+        dictionary(&entry("character/hero.png"), "png").unwrap(),
+        json!(["character/hero.png"])
+    );
+    for path in [
+        "../hero.png",
+        "scene/hero.png",
+        "assets/hero.png",
+        "character/hero.jpg",
+    ] {
+        assert!(dictionary(&entry(path), "png").is_err());
+    }
+    assert!(!local_path("https://host.invalid/a"));
+    assert!(!local_path("a%2fb"));
+    assert!(!local_path("scene/ti\ttle.json"));
+    assert!(!local_path("pkg/game.wasm\n"));
+    for path in [
+        "dict/sample.png",
+        "asset_dictionary/sample.png",
+        "quest/sample.png",
+    ] {
+        assert!(dictionary(&entry(path), "png").is_err());
+    }
+}
+#[test]
+fn dependency_resolution_rejects_ambiguous_neighbor_folders() {
+    let paths = json!([
+        "./assets/unit/textures/hero.png",
+        "./assets/unit/images/hero.png"
+    ]);
+    assert_eq!(
+        resolve(
+            "hero.png",
+            "./assets/unit/animation/unit.ExportJson",
+            paths.as_array().unwrap()
+        ),
+        Err("Ambiguous animation dependency")
+    );
+    assert_eq!(
+        resolve(
+            "textures/hero.png",
+            "./assets/unit/animation/unit.ExportJson",
+            paths.as_array().unwrap()
+        )
+        .unwrap(),
+        json!("./assets/unit/textures/hero.png")
+    );
+}
+#[test]
+fn distribution_plan_separates_game_files_from_managed_assets() {
+    let hash = "a".repeat(64);
+    let value = json!({"version":hash,"files":[{"path":"web/a.js","sha256":hash,"size_bytes":0},{"path":"assets/scene/a.json","sha256":hash,"size_bytes":2}]});
+    let plan = manifest(&value).unwrap();
+    assert_eq!(plan["files"][0]["parts"], json!(["game", "web", "a.js"]));
+    assert_eq!(plan["files"][0]["content_type"], "text/javascript");
+    assert_eq!(
+        plan["files"][1]["parts"],
+        json!(["assets", "scene", "a.json"])
+    );
+}
+#[test]
+fn voice_names_resolve_only_through_valid_dictionary_entries() {
+    use reorsg_client::assets::browser_policy::voice_reference;
+    use serde_json::json;
+    let dictionary = json!({"vo_char_1001_013_hca.hca":{"path":"sound/voice/vo_char_1001_013_hca.hca","paths":{}}});
+    let paths = json!(["./assets/sound/voice/vo_char_1001_013_hca.hca"]);
+    assert_eq!(
+        voice_reference("voice/vo_char_1001_013_hca.hca", &dictionary).unwrap(),
+        paths
+    );
+    assert_eq!(
+        voice_reference("vo_char_1001_013", &dictionary).unwrap(),
+        paths
+    );
+    assert!(voice_reference("missing", &dictionary).is_err());
+    let effects = json!({"fixture_hca.hca":{"path":"sound/fixture.hca","paths":{}}});
+    let find = |reference| {
+        reorsg_client::assets::browser_policy::dispatch(
+            "effectReferenceText",
+            &json!([effects.to_string(), reference]),
+        )
+        .unwrap()
+    };
+    assert_eq!(find("fixture"), json!(["./assets/sound/fixture.hca"]));
+    assert_eq!(find("./assets/sound/fixture.hca"), find("fixture"));
+    assert_eq!(find("./assets/elsewhere.hca"), json!([]));
+    let mut invalid = dictionary.clone();
+    invalid["bad.hca"] = json!({"path":"../secret.hca","paths":{}});
+    assert!(voice_reference("vo_char_1001_013", &invalid).is_err());
+}
+#[test]
+fn game_assets_source_pins_a_commit_without_a_release() {
+    use reorsg_client::assets::release_source::source;
+    let valid = json!({"schema_version":2,"commit_sha":"a".repeat(40),"release_tag":null});
+    assert_eq!(source(&valid).unwrap(), valid);
+    for invalid in [
+        json!({"schema_version":1,"release_id":42,"release_tag":"fixture"}),
+        json!({"schema_version":2,"commit_sha":"A".repeat(40),"release_tag":null}),
+        json!({"schema_version":2,"commit_sha":"a".repeat(40),"release_tag":""}),
+        json!({"schema_version":2,"commit_sha":"a".repeat(40)}),
+    ] {
+        assert!(source(&invalid).is_err());
+    }
+}
+#[test]
+fn distribution_wire_validation_rejects_duplicate_keys() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let hash = "a".repeat(64);
+    let text = format!(
+        r#"{{"version":"{hash}","files":[{{"path":"a.js","path":"b.js","size_bytes":1,"sha256":"{hash}"}}]}}"#
+    );
+    assert_eq!(dispatch("manifest", &json!([text])), Err("invalid_json"));
+}
+#[test]
+fn schema_two_static_manifest_checks_build_id_and_root_paths() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut input = json!({"schema_version":2,"client_build_id":7,"files":[{
+        "path":"./app.js","size_bytes":0,"sha256":"a".repeat(64),"required_for":"client"
+    }]});
+    let validate =
+        |value: &serde_json::Value| dispatch("staticManifestV2", &json!([value.to_string()]));
+    assert_eq!(validate(&input).unwrap()["client_build_id"], 7);
+    input["files"].as_array_mut().unwrap().push(json!({
+        "path":"./game_assets_manifest.json","size_bytes":3,"sha256":"b".repeat(64),"required_for":"client"
+    }));
+    assert_eq!(
+        validate(&input).unwrap()["game_data"],
+        json!([{"path":"game_assets_manifest.json","size_bytes":3,"sha256":"b".repeat(64)}])
+    );
+    input["client_build_id"] = json!(1u64 << 48);
+    assert!(validate(&input).is_err());
+    input["client_build_id"] = json!(7);
+    input["files"][0]["path"] = json!("./../app.js");
+    assert!(validate(&input).is_err());
+    input["files"][0]["path"] = json!("./assets/memorial/json/collection/CUT.json");
+    assert_eq!(
+        validate(&input),
+        Err("local_character_collection_in_distribution")
+    );
+    input["files"][0]["path"] = json!("./app.js");
+    input["files"][0]["required_for"] = json!("quest");
+    assert!(validate(&input).is_err());
+}
+#[test]
+fn staged_client_and_game_assets_share_the_same_scene_bytes() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let path = "./assets/scene/title.json";
+    let mut client = json!([{"path":path,"size_bytes":7,"sha256":"a".repeat(64)}]);
+    let game = json!([{"path":path,"kind":"scene_json","size_bytes":7,"sha256":"a".repeat(64)}]);
+    assert!(dispatch("sharedDistributionAssets", &json!([client, game])).is_ok());
+    client[0]["sha256"] = json!("b".repeat(64));
+    assert_eq!(
+        dispatch("sharedDistributionAssets", &json!([client, game])),
+        Err("static_game_assets_manifest_mismatch")
+    );
+    assert!(dispatch("sharedDistributionAssets", &json!([[], game])).is_err());
+}
+#[test]
+fn dictionary_digest_list_covers_exactly_the_six_expected_paths() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let mut files: Vec<_> = ["png", "jpg", "hca", "usm", "plist", "exportjson"]
+        .into_iter()
+        .map(|ext| json!({"path":format!("{ext}/assets_dict.json"),"sha256":"a".repeat(64)}))
+        .collect();
+    let validate = |files: &[serde_json::Value]| {
+        dispatch(
+            "dictionaryDigests",
+            &json!([json!({"files":files}).to_string()]),
+        )
+    };
+    assert_eq!(validate(&files).unwrap()["png"], "a".repeat(64));
+    assert!(validate(&files[..5]).is_err());
+    files[5] = files[0].clone();
+    assert!(validate(&files).is_err());
+    files[5]["path"] = json!("../exportjson/assets_dict.json");
+    assert!(validate(&files).is_err());
+}
+#[test]
+fn raw_dictionary_validation_rejects_duplicate_paths_before_resolution() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let duplicate = r#"{"sample.png":{"path":"one.png","path":"two.png","paths":{}}}"#;
+    assert!(dispatch("dictionaryText", &json!([duplicate, "png"])).is_err());
+    assert!(dispatch("dictionaryText", &json!(["{}", "png"])).is_ok());
+    assert!(
+        dispatch(
+            "dictionaryText",
+            &json!([r#"{" A..B .PNG":{"path":"valid.png","paths":{}}}"#, "png"])
+        )
+        .is_ok()
+    );
+    assert!(
+        dispatch(
+            "dictionaryText",
+            &json!([r#"{"A.B.png":{"path":"../invalid.png","paths":{}}}"#, "png"])
+        )
+        .is_err()
+    );
+    let colliding_names = json!({
+        "Sample.PNG": {"path":"one.png","paths":{}},
+        "sample.png": {"path":"two.png","paths":{}},
+    });
+    assert!(dispatch("dictionary", &json!([colliding_names, "png"])).is_err());
+    let colliding_paths = json!({
+        "one.png": {"path":"Art/WORK.PNG","paths":{}},
+        "two.png": {"path":"Art/work.png","paths":{}},
+    });
+    assert!(dispatch("dictionary", &json!([colliding_paths, "png"])).is_err());
+    assert_eq!(
+        dispatch("assetPathKey", &json!(["Art/WORK.PNG"])).unwrap(),
+        "Art/work.png"
+    );
+}
+
+#[test]
+fn dictionary_transition_preserves_names_and_group_topology_across_hash_changes() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let a = "a".repeat(64);
+    let b = "b".repeat(64);
+    let previous = json!({
+        "A.PNG":{"path":"shared.png","paths":{},"sha256":a},
+        "group.png":{"path":"","paths":{a:["first.png","second.png"]}},
+        "removed.png":{"path":"obsolete.png","paths":{}}
+    });
+    let next = json!({
+        "a.png":{"path":"shared.png","paths":{},"sha256":b},
+        "group.png":{"path":"","paths":{b:["third.png","first.png"]}},
+        "new.png":{"path":"new.png","paths":{}}
+    });
+    assert_eq!(
+        dispatch(
+            "dictionaryTransition",
+            &json!([previous.to_string(), next.to_string(), "png"])
+        )
+        .unwrap(),
+        json!({"retained":["shared.png"],"recheck":["first.png"],"removed":["obsolete.png","second.png"],
+        "added":["new.png","third.png"],"relocated":{"first.png":"group.png","second.png":"group.png"},
+            "relocation_destinations":{"group.png":["first.png","third.png"]}})
+    );
+}
+
+#[test]
+fn import_resolves_all_paths_of_the_matching_or_explicitly_selected_group() {
+    use reorsg_client::assets::browser_policy::dispatch;
+    let source_hash = "a".repeat(64);
+    let custom_hash = "b".repeat(64);
+    let paths = json!(["backdrop/sample.png", "portrait/sample.png"]);
+    let text = json!({
+        "sample.png": {"path":"","paths":{(source_hash.clone()):paths}},
+        "single.png": {"path":"single.png","paths":{},"sha256":source_hash},
+        " Hero  Image .PNG": {"path":"Art/Hero  Image .PNG","paths":{}},
+    })
+    .to_string();
+    let plan = |name: &str, size, hash: &str, selection: Option<&str>| {
+        dispatch(
+            "dictionaryImportPlan",
+            &json!([text, name, size, hash, selection]),
+        )
+    };
+    assert_eq!(
+        plan("sample.png", 0, "", None).unwrap()["reason"],
+        "empty_file"
+    );
+    assert_eq!(
+        plan("SAMPLE.PNG", 1, &custom_hash, None).unwrap()["status"],
+        "selection_required"
+    );
+    assert_eq!(
+        plan("sample.png", 1, &custom_hash, None).unwrap()["status"],
+        "selection_required"
+    );
+    assert_eq!(
+        plan("sample.png", 1, &source_hash, None).unwrap()["paths"],
+        paths
+    );
+    assert_eq!(
+        plan("sample.png", 1, &custom_hash, Some(&source_hash)).unwrap()["paths"],
+        paths
+    );
+    assert!(plan("sample.png", 1, &custom_hash, Some(&custom_hash)).is_err());
+    assert_eq!(
+        plan("single.png", 1, &custom_hash, None).unwrap()["paths"],
+        json!(["single.png"])
+    );
+    assert_eq!(
+        plan(" hero  image .png", 1, &custom_hash, None).unwrap()["paths"],
+        json!(["Art/Hero  Image .PNG"])
+    );
+    for name in ["hero  image .png", " hero image .png"] {
+        assert_eq!(
+            plan(name, 1, &custom_hash, None).unwrap()["status"],
+            "unmatched"
+        );
+    }
+    for name in [
+        "hero\timage.png",
+        "hero\nimage.png",
+        "hero\u{3000}image.png",
+    ] {
+        assert_eq!(
+            plan(name, 1, &custom_hash, None).unwrap()["reason"],
+            "invalid_name"
+        );
+    }
+}

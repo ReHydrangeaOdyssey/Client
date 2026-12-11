@@ -1,0 +1,68 @@
+import init, * as wasm from "../pkg/reorsg_client.js";
+import {setRustCore} from "../shared/rust-core.js";
+import {boundary, fail, ok} from "../shared/io.js";
+import {deletionPolicy, offlineTransaction, withLocks} from "./storage/offline-store.js";
+import {LocalDeletion} from "./local-deletion/local-deletion.js";
+import {discardUnavailableCheckpoint, readQuestRecovery} from "../quest/storage/quest-storage.js";
+import {updateQuestReward} from "../quest/storage/quest-reward-storage.js";
+
+export async function openBootstrapQuestRecovery({id, hash}) {
+  await init();
+  setRustCore(wasm);
+  const deletion = new LocalDeletion();
+  return {
+    inspect:() => recover(control => control.pending
+      ? ok({kind:"checkpoint_reset_pending"}) : readQuestRecovery(), {allowCheckpointJournal:true}),
+    discard:(digest, kind) => recover(() => discardUnavailableCheckpoint(digest, kind)),
+    reward:(runId, acknowledge, plan = null, current) =>
+      recover(() => updateQuestReward(runId, acknowledge, plan, current)),
+    previewCheckpointReset:digest => recover(async () => {
+      const plan = await deletion.preview({categories:["checkpoint"], assetPaths:[]});
+      if (plan.files.length !== 1 || plan.files[0].sha256 !== digest)
+        return fail("再開データが変更されました。保存状態を再確認してください。");
+      return ok(plan);
+    }),
+    resetCheckpoint:plan => recover(async () => {
+      if (!checkpointOnly(plan)) return fail("初期化する保存区分を確認できません。");
+      return checkpointResetResult(await deletion.execute(plan));
+    }),
+    resumeCheckpointReset:() => recover(async control => {
+      if (!control.pending) return fail("未完了の初期化はありません。");
+      return checkpointResetResult(await deletion.resume());
+    }, {allowCheckpointJournal:true}),
+  };
+
+  async function recover(work, {allowCheckpointJournal = false} = {}) {
+    const result = await boundary(() => withLocks(["reorsg-client-build-check"], async () => {
+      const {active, pending, preparing, dictionaryJournal} = await reorsgClientBuildState();
+      if (pending || preparing || dictionaryJournal)
+        return fail("更新処理中のため保存データを操作できません。更新または更新の復旧が終わってから再試行してください。");
+      if (active?.id !== id || active.manifestHash !== hash)
+        return {...fail("使用中のBuildが変更されました。保存状態の確認を開き直してください。"), kind:"read_only_recovery"};
+      const saved = await boundary(() => offlineTransaction((_state, control) => ({answer:control}),
+        false, {existingOnly:true}));
+      if (!saved.ok) return Object.assign(saved, {
+        error:"保存データの形式または削除状態を確認できません。保存データは保持されています。",
+        diagnostic:"quest_recovery_save_unverified",
+      });
+      if (saved.value.pending) {
+        if (!allowCheckpointJournal || !checkpointOnly(deletionPolicy("resume", saved.value, [])))
+          return fail("別のデータ削除が未完了です。保存データは保持されています。");
+      }
+      return work(saved.value);
+    }));
+    return result.ok ? result.value : result;
+  }
+}
+
+function checkpointResetResult(outcome) {
+  if (outcome.complete) return ok(null);
+  const failure = outcome.results.find(item => !item.ok);
+  return {...failure, ...fail("再開データの初期化が未完了です。未完了分を再試行してください。"),
+    diagnostic:failure.code ?? "quest_checkpoint_reset_incomplete"};
+}
+
+function checkpointOnly(plan) {
+  return plan.categories?.length === 1 && plan.categories[0] === "checkpoint" &&
+    plan.files?.length === 1 && plan.files[0].path === ".cache/quest.json" && plan.files[0].category === "checkpoint";
+}

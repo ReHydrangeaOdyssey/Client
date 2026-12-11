@@ -1,0 +1,272 @@
+use crate::serialization::{
+    json::canonical_u32,
+    value::{positive_safe_u64 as count, safe_u64 as integer},
+};
+use serde_json::{Value, json};
+
+mod resume;
+mod reward_capacity;
+mod rewards;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) use resume::UNSUPPORTED_CHECKPOINT_SCHEMA;
+
+const MAX_SAFE: u64 = super::data::MAX_OFFLINE_AMOUNT;
+
+pub fn initial_state(sources: &crate::assets::game_assets::Sources) -> Result<Value, &'static str> {
+    if sources.characters.is_empty()
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| !sources.items.contains_key(*id))
+    {
+        return Err("Validated Character and OfflineItem masters are required");
+    }
+    let characters: Vec<_> = sources
+        .characters
+        .iter()
+        .filter(|(_, c)| c.bp == 0)
+        .map(|(id, _)| *id)
+        .collect();
+    let capacity = crate::assets::gacha_source::OWNERSHIP_LIMIT as usize;
+    if characters.len() > capacity {
+        return Err("Initial ownership exceeds capacity");
+    }
+    let mut owned = vec![Value::Null; capacity];
+    for (index, id) in characters.iter().enumerate() {
+        // Ascending Character IDs receive consecutive instance IDs, starting at one.
+        owned[index] = json!({"owned_instance_id":index + 1,"character_id":id});
+    }
+    Ok(
+        json!({"initialized":true,"next_run_id":1,"offline_balance_revision":0,
+        "balances":{"1":0,"2":0,"3":0,"4":0},"results":{},"applied_runs":[],
+        "episode_pt_by_character_id":{},"gacha_receipts":{},"owned_characters":owned,
+        "next_owned_instance_id":characters.len() + 1,"inventory_revision":0,
+        "next_gacha_operation_id":1,"last_gacha_time_us":"0"}),
+    )
+}
+pub fn economy_inventory(state: &Value) -> Result<&Value, &'static str> {
+    let error = "オフライン経済の保存データが不正です。";
+    if state["initialized"] != true
+        || ["1", "2", "3", "4"]
+            .iter()
+            .any(|id| integer(&state["balances"][*id]).is_none())
+        || integer(&state["offline_balance_revision"]).is_none()
+        || integer(&state["inventory_revision"]).is_none()
+        || count(&state["next_run_id"]).is_none()
+        || super::gacha_storage::next_id(state, "next_gacha_operation_id").is_err()
+        || super::gacha_storage::stored_time(&state["last_gacha_time_us"]).is_err()
+        || !state["gacha_receipts"].is_object()
+    {
+        return Err(error);
+    }
+    results(state)?;
+    applied(state, 0)?;
+    episode_points(&state["episode_pt_by_character_id"])?;
+    let next = super::gacha_storage::next_id(state, "next_owned_instance_id")?;
+    let inventory = &state["owned_characters"];
+    let entries = inventory
+        .as_array()
+        .filter(|entries| entries.len() == crate::assets::gacha_source::OWNERSHIP_LIMIT as usize)
+        .ok_or(error)?;
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in entries.iter().filter(|entry| !entry.is_null()) {
+        if count(&entry["owned_instance_id"])
+            .is_none_or(|id| next.is_some_and(|next| id >= next) || !ids.insert(id))
+            || entry["character_id"]
+                .as_u64()
+                .is_none_or(|id| id >= u64::from(u32::MAX))
+        {
+            return Err(error);
+        }
+    }
+    Ok(inventory)
+}
+fn episode_points(value: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    let points = value.as_object().ok_or("Invalid Episode Pt details")?;
+    if points.iter().any(|(key, value)| {
+        !canonical_u32(key).is_ok_and(|id| id != u32::MAX) || integer(value).is_none()
+    }) {
+        return Err("Invalid Episode Pt details");
+    }
+    Ok(points)
+}
+fn results(state: &Value) -> Result<&serde_json::Map<String, Value>, &'static str> {
+    state["results"].as_object().ok_or("保存データが不正です")
+}
+
+pub fn home_progress<'a>(
+    state: &Value,
+    character_ids: impl Iterator<Item = u32>,
+    character_name: impl Fn(u32) -> Option<&'a str>,
+) -> Result<Value, String> {
+    economy_inventory(state)?;
+    let points = episode_points(&state["episode_pt_by_character_id"])?;
+    let mut ids = character_ids.collect::<std::collections::BTreeSet<_>>();
+    for key in points.keys() {
+        ids.insert(canonical_u32(key)?);
+    }
+    let episode: Vec<_> = ids
+        .into_iter()
+        .map(|id| {
+            json!({"character_id":id,"name":character_name(id),
+        "points":points.get(&id.to_string()).and_then(Value::as_u64).unwrap_or(0)})
+        })
+        .collect();
+    let mut history = std::collections::BTreeMap::new();
+    let next_run = count(&state["next_run_id"]).ok_or("Invalid saved Quest Run counter")?;
+    let ledger_error = "Invalid applied Run ledger";
+    let mut applied_runs = std::collections::BTreeSet::new();
+    for entry in state["applied_runs"].as_array().ok_or(ledger_error)? {
+        let id = count(entry)
+            .filter(|id| *id < next_run)
+            .ok_or(ledger_error)?;
+        if !applied_runs.insert(id) {
+            return Err(ledger_error.into());
+        }
+    }
+    for (key, result) in results(state)? {
+        let run = count(&result["quest_run_id"])
+            .filter(|id| *id < next_run && id.to_string() == *key)
+            .ok_or("Invalid saved Quest Run identity")?;
+        if result["result_finalized"] != true
+            || u32::try_from(result["quest_id"].as_u64().unwrap_or(u64::MAX)).is_err()
+        {
+            return Err("Invalid saved Quest result".into());
+        }
+        if result["outcome"] == "defeat" {
+            count(&result["wave_index"])
+                .and_then(|wave| u32::try_from(wave).ok())
+                .ok_or("不正なQuest敗北履歴のWaveです")?;
+        } else {
+            rewards::validate_history_reward(result)?;
+        }
+        if applied_runs.contains(&run)
+            != (result["outcome"] != "defeat" && result["reward_applied"] == true)
+        {
+            return Err("Quest result does not match the applied Run ledger".into());
+        }
+        history.insert(run, result);
+    }
+    Ok(json!({"episode":episode,"history":history.values().rev().collect::<Vec<_>>()}))
+}
+pub(super) fn pending(state: &Value) -> Result<bool, &'static str> {
+    Ok(results(state)?.values().any(rewards::is_unacknowledged))
+}
+
+fn finalize_defeat(state: &mut Value, identity: &Value) -> Result<Value, &'static str> {
+    let run = count(&identity["quest_run_id"])
+        .filter(|run| *run < integer(&state["next_run_id"]).unwrap_or(0))
+        .ok_or("不正なQuest敗北結果です")?;
+    let quest = identity["quest_id"]
+        .as_u64()
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("不正なQuest敗北結果です")?;
+    let wave = count(&identity["wave_index"])
+        .and_then(|id| u32::try_from(id).ok())
+        .ok_or("不正なQuest敗北結果です")?;
+    let key = run.to_string();
+    let result = json!({"quest_run_id":run,"quest_id":quest,"wave_index":wave,
+        "result_finalized":true,"outcome":"defeat"});
+    let existing = results(state)?.get(&key);
+    if existing == Some(&result) {
+        return Ok(result);
+    }
+    if existing.is_some() || applied(state, run)? {
+        return Err("確定済み結果と一致しません");
+    }
+    state["results"][key] = result.clone();
+    Ok(result)
+}
+fn applied(state: &Value, run: u64) -> Result<bool, &'static str> {
+    let ledger = state["applied_runs"]
+        .as_array()
+        .ok_or("Invalid applied Run ledger")?;
+    let mut found = false;
+    // A matching run must not hide a corrupt record later in the ledger.
+    for value in ledger {
+        let id = count(value).ok_or("Invalid applied Run ledger")?;
+        found |= id == run;
+    }
+    Ok(found)
+}
+
+fn allocatable_run_id(state: &Value) -> Option<u64> {
+    // Allocating a run also stores its successor, so the final value is reserved.
+    count(&state["next_run_id"]).filter(|&id| id < MAX_SAFE)
+}
+
+pub fn apply(mut state: Value, operation: &str, a: &Value) -> Result<Value, String> {
+    if !state.is_object() || state["initialized"] != true || !state["balances"].is_object() {
+        return Err("保存データが不正です".into());
+    }
+    results(&state)?;
+    let answer = match operation {
+        "economyInventory" => economy_inventory(&state)?.clone(),
+        "economySnapshot" => super::gacha_storage::economy_snapshot(&state)?,
+        "gachaReceiptSnapshot" => super::gacha_storage::receipt_snapshot(&state, a)?,
+        "allocateGacha" => super::gacha_storage::allocate(&mut state)?,
+        "gachaInventory" => super::gacha_storage::inventory(&state)?.clone(),
+        "gachaInventoryQuote" => super::gacha_storage::inventory_quote(&state, a)?,
+        "gachaPreflight" => super::gacha_storage::preflight(&state, a)?,
+        "gachaClock" => super::gacha_storage::next_time(&state, &a[0])?,
+        "gachaPlayerId" => json!(super::gacha_storage::player_id(&a[0])?),
+        "gachaReceipt" => super::gacha_storage::receipt(&state, &a[0])?,
+        "gachaReceiptHistory" => super::gacha_storage::history(&state)?,
+        "latestGachaReceipt" => super::gacha_storage::latest_receipt(&state)?,
+        "commitGacha" => super::gacha_storage::commit(&mut state, &a[0])?,
+        "commitQuotedGacha" => super::gacha_storage::commit_quoted(&mut state, a)?,
+        "allocateRun" => {
+            if pending(&state)? {
+                return Err("先にQuestの報酬を確認してください".into());
+            }
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
+            let id = allocatable_run_id(&state).ok_or("QuestRunIDの上限です")?;
+            state["next_run_id"] = json!(id + 1);
+            json!(id)
+        }
+        "retryCheckpoint" => {
+            let (mut snapshot, next_run) = resume::retry_snapshot(&state, &a[0], &a[1])?;
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[2])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
+            state["next_run_id"] = json!(next_run + 1);
+            snapshot["quest_run_id"] = json!(next_run);
+            Value::String(snapshot.to_string())
+        }
+        "checkRewardCapacity" => {
+            if let Some(failure) = reward_capacity::reward_capacity_failure(&state, &a[0])? {
+                return Ok(json!({"capacity_failure":failure}));
+            }
+            Value::Null
+        }
+        "results" => state.clone(),
+        "finalize" => rewards::finalize(&mut state, a)?,
+        "finalizeDefeat" => finalize_defeat(&mut state, &a[0])?,
+        "receive" => rewards::receive(&mut state, &a[0])?,
+        "rewardRecoveryPlan" => match rewards::recovery_plan(&state, &a[0]) {
+            Ok(plan) => plan,
+            Err(reason) => json!({"read_only":true,"reason":reason}),
+        },
+        "receiveRecovered" => rewards::receive_recovered(&mut state, &a[0], &a[1])?,
+        "acknowledge" => rewards::acknowledge(&mut state, &a[0])?,
+        "pendingReward" => rewards::pending_reward(&state)?,
+        "readAppliedReward" => rewards::read_applied_reward(&state, &a[0], a[1] == true)?,
+        "recovery" => resume::recovery(&state, a)?,
+        "canSave" => resume::can_save(&state, a)?,
+        "canDelete" => {
+            let key = count(&a[0]).ok_or("不正なQuestRunIDです")?.to_string();
+            if a[1] == true && pending(&state)? {
+                return Err("先にQuestの報酬を確認してください".into());
+            }
+            if a[1] != true && state["results"][key]["reward_applied"] != true {
+                return Err("報酬の保存が完了していません".into());
+            }
+            Value::Null
+        }
+        "matchesCheckpoint" => resume::matches_checkpoint(a)?,
+        _ => return Err("不正なQuest保存操作です".into()),
+    };
+    Ok(json!({"state":state,"answer":answer}))
+}

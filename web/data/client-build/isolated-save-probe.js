@@ -1,0 +1,29 @@
+const SAVE_PROBE_TIMEOUT_MS = 10_000;
+
+export async function runIsolatedSaveProbe(url, input) {
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.setAttribute("sandbox", "allow-scripts");
+  frame.src = url;
+  const channel = new MessageChannel();
+  function deliver(event) {
+    if (event.source !== frame.contentWindow || event.origin !== "null" || event.data?.type !== "isolated-save-probe-ready") return;
+    window.removeEventListener("message", deliver);
+    frame.contentWindow?.postMessage(input, "*", [channel.port2, input.wasm, input.moduleBytes]);
+  }
+  let timer;
+  try {
+    return await new Promise(resolve => {
+      timer = setTimeout(() => resolve(null), SAVE_PROBE_TIMEOUT_MS);
+      channel.port1.onmessage = event => resolve(event.data);
+      window.addEventListener("message", deliver);
+      frame.addEventListener("error", () => resolve(null), {once:true});
+      document.body.append(frame);
+    });
+  } finally {
+    clearTimeout(timer);
+    window.removeEventListener("message", deliver);
+    channel.port1.close();
+    frame.remove();
+  }
+}

@@ -1,0 +1,78 @@
+import {boundary, fail} from "../../shared/io.js";
+import {presentQuestRetirement} from "../battle/quest-retirement.js";
+import {QUEST_DATA_CHANGED} from "./catalog-quest-inputs.js";
+
+export async function advanceQuestWave(context, wave, storage, onRetired, current = () => true) {
+  const input = context.readWaveInput(wave);
+  if (!input) return fail(QUEST_DATA_CHANGED);
+  if (context.savingWaves.has(wave)) return fail("QuestのWaveを切り替えています。");
+  context.savingWaves.add(wave);
+  try {
+    const advanced = await boundary(async () => {
+      if (!wave.awaiting_checkpoint()) {
+        const retired = await presentQuestRetirement(context.retirements, wave, false, onRetired);
+        if (!retired.ok) return retired;
+        if (input.marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
+        if (!current()) return fail("クエストの進行操作が更新されました。");
+        context.readCatalog().core.prepare_next_quest_wave(wave);
+      }
+      if (!current()) return fail("クエストの進行操作が更新されました。");
+      return context.saveWave(wave, storage, input, current);
+    });
+    return advanced.ok ? advanced.value : advanced;
+  } finally {
+    context.savingWaves.delete(wave);
+  }
+}
+export async function finalizeQuest(context, wave, storage, onRetired) {
+  const input = context.readWaveInput(wave);
+  if (!input) return fail(QUEST_DATA_CHANGED);
+  if (context.savingWaves.has(wave)) return fail("Questの終了処理を実行中です。");
+  context.savingWaves.add(wave);
+  try {
+    const retired = await presentQuestRetirement(context.retirements, wave, true, onRetired);
+    if (!retired.ok) return retired;
+    if (input.marker !== context.readCatalog().marker) return fail(QUEST_DATA_CHANGED);
+    const result = JSON.parse(context.readCatalog().core.final_quest_rewards(wave));
+    if (!result.ok) return result;
+    const {quest_id, quest_run_id, rewards} = result.value;
+    const saved = await storage.finalize(quest_run_id, quest_id, rewards,
+      checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+    if (saved.ok) {
+      context.detachClock(wave);
+      await storage.release();
+      return saved;
+    }
+    return saved;
+  } finally {
+    context.savingWaves.delete(wave);
+  }
+}
+export async function finalizeQuestDefeat(context, wave, storage) {
+  if (!context.readWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+  const identity = JSON.parse(wave.retry_identity());
+  if (!identity.ok) return identity;
+  const saved = await storage.finalizeDefeat(identity.value,
+    checkpoint => JSON.parse(wave.matches_committed_checkpoint(checkpoint)));
+  if (saved.ok) context.detachClock(wave);
+  return saved;
+}
+
+export async function abandonDefeatedQuest(context, wave, storage) {
+  if (!context.readWaveInput(wave)) return fail(QUEST_DATA_CHANGED);
+  if (context.savingWaves.has(wave)) return fail("Questの保存処理を実行中です。");
+  const identity = JSON.parse(wave.retry_identity());
+  if (!identity.ok) return identity;
+  context.savingWaves.add(wave);
+  try {
+    const removed = await storage.deleteCheckpoint(identity.value.quest_run_id, true, identity.value);
+    if (removed.ok) {
+      context.forgetWave(wave);
+      context.detachClock(wave);
+      await storage.release();
+    }
+    return removed;
+  } finally {
+    context.savingWaves.delete(wave);
+  }
+}

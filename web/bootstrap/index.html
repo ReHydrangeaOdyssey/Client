@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#151b28">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./bootstrap.css">
+  <title>ReORSG 起動</title>
+</head>
+<body>
+  <main>
+    <h1>ReORSG</h1>
+    <div id="boot-progress-stage">
+      <canvas id="boot-progress-scene" aria-hidden="true" inert hidden></canvas>
+      <div id="boot-progress-readout">
+        <p id="boot-status" role="status">起動用データを確認しています…</p>
+        <progress id="boot-progress" aria-labelledby="boot-status" hidden></progress>
+      </div>
+    </div>
+    <button id="boot-install" type="button" hidden>初回データをダウンロード</button>
+    <button id="boot-install-cancel" type="button" hidden>中止</button>
+    <button id="boot-use-prepared" type="button" hidden>準備済みの機能を利用</button>
+    <button id="boot-repair" type="button" hidden>使用中の Build を修復</button>
+    <button id="boot-replacement-apply" type="button" hidden>検証した Build を適用</button>
+    <button id="boot-quest-recovery" type="button" hidden>更新を保留しているクエスト保存を確認</button>
+    <ul id="boot-quest-rewards" aria-label="確定済み報酬の明細" hidden></ul>
+    <button id="boot-quest-action" type="button" hidden></button>
+    <button id="boot-retry" type="button" hidden>再試行</button>
+    <div>
+      <button type="button" data-error-log-download hidden>エラーログをダウンロード</button>
+      <button type="button" data-error-log-share hidden>端末に保存・共有</button>
+      <a data-error-log-save hidden>error.log を保存</a>
+      <p data-error-log-status role="status"></p>
+      <p data-error-log-result role="status"></p>
+    </div>
+  </main>
+  <script type="module" src="./bootstrap.js"></script>
+</body>
+</html>
