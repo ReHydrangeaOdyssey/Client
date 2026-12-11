@@ -1,4 +1,4 @@
-use super::{PENDING_REWARD, commit, history, preflight, receipt};
+use super::{PENDING_REWARD, commit, history, preflight, preflight_with_inventory, receipt};
 use crate::quest::storage::{economy_inventory, pending};
 use serde_json::{Value, json};
 
@@ -42,7 +42,7 @@ pub(in crate::quest) fn inventory_quote(
     let quote = if args[0].is_null() {
         Value::Null
     } else {
-        preflight(state, args)?
+        preflight_with_inventory(state, args, || Ok(inventory))?
     };
     Ok(json!({"inventory":inventory, "quote":quote}))
 }
