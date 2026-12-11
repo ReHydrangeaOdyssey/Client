@@ -67,21 +67,32 @@ pub(super) fn valid_table_origin(value: &Value, currency: Currency) -> bool {
 }
 
 pub(in crate::quest) fn latest_receipt(state: &Value) -> Result<Value, &'static str> {
-    Ok(history(state)?["latest"].clone())
+    Ok(visit_receipts(state, |_| {})?
+        .cloned()
+        .unwrap_or(Value::Null))
 }
 
 pub(in crate::quest) fn history(state: &Value) -> Result<Value, &'static str> {
+    let mut ids = Vec::new();
+    let latest = visit_receipts(state, |id| ids.push(id))?;
+    ids.sort_unstable_by_key(|id| std::cmp::Reverse(*id));
+    Ok(json!({"ids":ids,"latest":latest}))
+}
+
+fn visit_receipts(
+    state: &Value,
+    mut visit: impl FnMut(u64),
+) -> Result<Option<&Value>, &'static str> {
     let ledger = state["gacha_receipts"]
         .as_object()
         .ok_or("Invalid Gacha receipt ledger")?;
-    let mut records = Vec::with_capacity(ledger.len());
+    let mut latest = None;
     for (key, receipt) in ledger {
         let (_, id) = validate_receipt(key, receipt)?;
-        records.push((id, receipt));
+        visit(id);
+        if latest.is_none_or(|(latest_id, _)| id > latest_id) {
+            latest = Some((id, receipt));
+        }
     }
-    records.sort_unstable_by_key(|(id, _)| std::cmp::Reverse(*id));
-    Ok(
-        json!({"ids":records.iter().map(|(id, _)| id).collect::<Vec<_>>(),
-        "latest":records.first().map(|(_, receipt)| *receipt)}),
-    )
+    Ok(latest.map(|(_, receipt)| receipt))
 }
